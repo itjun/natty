@@ -39,6 +39,23 @@ import Darwin
         let marks = markTracker.receive(Data(("\u{1b}]133;D;0\u{7}\u{1b}]133;B\u{7}\u{1b}]133;C\u{7}\u{1b}]0;" + long + "\u{7}\u{1b}]133;A\u{7}").utf8))
         precondition(marks == [.commandStarted(nil), .commandNamed(String(repeating: "y", count: RemoteDirectoryTracker.maxCommandLength)),
                                .commandFinished(exitCode: nil)], "lone D is ignored; A ends an unfinished command: \(marks)")
+        var agentTracker = RemoteDirectoryTracker()
+        precondition(agentTracker.receive(Data("\u{1b}[>7u\u{1b}]7501;?\u{1b}\\\u{1b}[c".utf8)) == [.programStatusQuery], "pi asks before it reports status")
+        let codex = "\u{1b}]133;C\u{7}\u{1b}]0;codex\u{7}\u{1b}]0;\u{2839} tmp\u{7}\u{1b}]7501;state=idle:app=codex\u{1b}\\"
+            + "\u{1b}]7501;state=working:app=codex\u{1b}\\\u{1b}]0;\u{2838} tmp\u{7}\u{1b}]0;tmp\u{7}\u{1b}]7501;state=idle:app=codex\u{1b}\\"
+        var codexEvents: [RemoteShellEvent] = []
+        for byte in Data(codex.utf8) { codexEvents += agentTracker.receive(Data([byte])) }
+        precondition(codexEvents == [.commandStarted(nil), .commandNamed("codex"), .programWorking(true), .programWorking(false),
+                                     .programWorking(true), .programWorking(false)],
+                     "OSC 7501 outranks the title spinner once reported: \(codexEvents)")
+        let grok = "\u{1b}]0;\u{280B} Waiting \u{00B7} grok\u{7}\u{1b}]0;\u{2819} Reading \u{00B7} grok\u{7}\u{1b}]0;grok\u{7}"
+        var grokTracker = RemoteDirectoryTracker()
+        precondition(grokTracker.receive(Data(grok.utf8)) == [.programWorking(true), .programWorking(false)], "a braille title spinner means working")
+        let blocked = "\u{1b}]7501;state=working:app=pi\u{1b}\\\u{1b}]7501;state=blocked:app=pi:kind=permission\u{1b}\\"
+            + "\u{1b}]7501;state=working:app=pi\u{1b}\\\u{1b}]133;D;0\u{7}"
+        var piTracker = RemoteDirectoryTracker()
+        precondition(piTracker.receive(Data(blocked.utf8)) == [.programWorking(true), .programWorking(false), .programWorking(true), .programWorking(false)],
+                     "waiting on the user is not working, and the end of the command clears a stale state")
         let resources = FileManager.default.currentDirectoryPath + "/Resources"
         let token = UUID().uuidString
         let launch = RemoteShellIntegration.prepare(arguments: ["-F", "/dev/null", "--", "fixture", "printf test"],

@@ -4,9 +4,16 @@ import SwiftUI
 final class TerminalProgramStatus: ObservableObject {
     static let shared = TerminalProgramStatus()
     @Published private(set) var programs: [String: TerminalProgram] = [:]
+    /// 前台程序自己报告正在干活的会话。
+    @Published private(set) var workingSessions: Set<String> = []
 
     func update(_ program: TerminalProgram?, sessionID: String) {
         if programs[sessionID] != program { programs[sessionID] = program }
+    }
+
+    func setWorking(_ isWorking: Bool, sessionID: String) {
+        guard workingSessions.contains(sessionID) != isWorking else { return }
+        if isWorking { workingSessions.insert(sessionID) } else { workingSessions.remove(sessionID) }
     }
 }
 

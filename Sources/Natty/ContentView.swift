@@ -1121,16 +1121,27 @@ struct SidebarBusyIndicator: View {
     @ObservedObject private var programs = TerminalProgramStatus.shared
     let tab: TerminalTab
 
-    static func isVisible(tab: TerminalTab, state: RemoteShellState?, foregroundProgram: TerminalProgram?) -> Bool {
+    static func isVisible(tab: TerminalTab, state: RemoteShellState?, foregroundProgram: TerminalProgram?, isProgramWorking: Bool = false) -> Bool {
         guard tab.hasTerminal, !tab.exited, !tab.reconnecting else { return false }
-        if let state { return state.isRunning }
-        // A local shell without command markers can still report its foreground program.
-        guard tab.isLocal, let foregroundProgram else { return false }
-        return foregroundProgram.kind != .shell
+        var program: TerminalProgram?
+        if let state {
+            guard state.isRunning else { return false }
+            program = state.runningCommand.flatMap { TerminalProgram.identify(command: $0) }
+            if program == nil || program?.kind == .command, tab.isLocal, let foregroundProgram {
+                program = foregroundProgram
+            }
+        } else {
+            // A local shell without command markers can still report its foreground program.
+            guard tab.isLocal, let foregroundProgram, foregroundProgram.kind != .shell else { return false }
+            program = foregroundProgram
+        }
+        if program?.isAgent == true { return isProgramWorking }
+        return true
     }
 
     var body: some View {
-        if Self.isVisible(tab: tab, state: shell.states[tab.sessionID], foregroundProgram: programs.programs[tab.sessionID]) {
+        if Self.isVisible(tab: tab, state: shell.states[tab.sessionID], foregroundProgram: programs.programs[tab.sessionID],
+                          isProgramWorking: programs.workingSessions.contains(tab.sessionID)) {
             let arc = Circle().trim(from: 0, to: 0.25)
                 .stroke(style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                 .rotationEffect(.degrees(-90))

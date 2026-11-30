@@ -6,6 +6,9 @@ struct TerminalProgram: Equatable {
     let kind: Kind
     let name: String
 
+    /// 开着等输入时不算忙，只看它自己报告的工作状态。
+    var isAgent: Bool { [.pi, .omp, .claude, .codex, .grok].contains(kind) }
+
     static func identify(command: String) -> TerminalProgram? {
         TerminalProgram.identify(arguments: TerminalProgram.words(command))
     }

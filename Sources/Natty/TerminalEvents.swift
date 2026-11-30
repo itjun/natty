@@ -90,6 +90,10 @@ final class TerminalEventRelay: TerminalSurfaceLifecycleDelegate,
     /// OSC 133 and the command title, parsed from a remote session's output.
     func terminalDidReportRemoteCommand(_ event: RemoteShellEvent) {
         guard let sessionID = terminal?.sessionID else { return }
+        if case .programWorking(let isWorking) = event {
+            TerminalProgramStatus.shared.setWorking(isWorking, sessionID: sessionID)
+            return
+        }
         RemoteShellStatus.shared.report(event, sessionID: sessionID)
     }
 }
@@ -219,7 +223,7 @@ final class RemoteShellStatus: ObservableObject {
 
     func report(_ event: RemoteShellEvent, sessionID: String) {
         switch event {
-        case .directory:
+        case .directory, .programStatusQuery, .programWorking:
             return
         case .commandStarted(let command):
             reveals[sessionID]?.cancel()

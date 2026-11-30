@@ -108,6 +108,14 @@ import SwiftUI
         try check(!SidebarBusyIndicator.isVisible(tab: local, state: nil, foregroundProgram: .init(kind: .shell, name: "zsh")), "An idle local shell has no ring")
         try check(!SidebarBusyIndicator.isVisible(tab: remote, state: nil, foregroundProgram: program), "The SSH transport alone is never a remote job")
         try check(!SidebarBusyIndicator.isVisible(tab: filePreview, state: running, foregroundProgram: program), "File previews have no busy ring")
+        let pi = TerminalProgram.identify(command: "pi")
+        try check(!SidebarBusyIndicator.isVisible(tab: local, state: nil, foregroundProgram: pi), "An agent waiting for input has no ring")
+        try check(SidebarBusyIndicator.isVisible(tab: local, state: nil, foregroundProgram: pi, isProgramWorking: true), "A working agent has a ring")
+        try check(!SidebarBusyIndicator.isVisible(tab: local, state: running, foregroundProgram: pi), "An unnamed local job is the agent the process table shows")
+        var grok = running
+        grok.runningCommand = "grok --resume fixture"
+        try check(!SidebarBusyIndicator.isVisible(tab: remote, state: grok, foregroundProgram: nil), "A remote agent waiting for input has no ring")
+        try check(SidebarBusyIndicator.isVisible(tab: remote, state: grok, foregroundProgram: nil, isProgramWorking: true), "A working remote agent has a ring")
         var unavailable = remote
         unavailable.reconnecting = true
         try check(!SidebarBusyIndicator.isVisible(tab: unavailable, state: running, foregroundProgram: nil), "Reconnecting hides a stale running job")

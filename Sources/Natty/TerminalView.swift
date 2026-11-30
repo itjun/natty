@@ -476,9 +476,13 @@ final class TerminalProcessHost {
         isRemote = launch.integratesRemoteShell
         let process = TerminalProcess()
         var tracker = RemoteDirectoryTracker()
+        if let persistentSessionID { TerminalProgramStatus.shared.setWorking(false, sessionID: persistentSessionID) }
         process.onOutput = { [weak self, weak process, session] data in
+            let events = tracker.receive(data)
+            // 要赶在终端引擎回 DA 之前；Pi 收到 DA 就不再等这个回复。
+            if events.contains(.programStatusQuery) { process?.write(Data("\u{1b}]7501;?\u{1b}\\".utf8)) }
             session.receive(data)
-            for event in tracker.receive(data) {
+            for event in events where event != .programStatusQuery {
                 Task { @MainActor [weak self, weak process] in
                     guard let self, let process, self.process === process else { return }
                     if case .directory(let path) = event {
@@ -660,6 +664,7 @@ enum SSHTerminalRegistry {
                 TerminalSessionConnection.terminateDetached(id, completion: complete)
             }
             TerminalProgramStatus.shared.update(nil, sessionID: id)
+            TerminalProgramStatus.shared.setWorking(false, sessionID: id)
             view.removeFromSuperview()
         } else {
             TerminalSessionConnection.terminateDetached(id, completion: complete)

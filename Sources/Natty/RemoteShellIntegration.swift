@@ -124,6 +124,10 @@ enum RemoteShellEvent: Equatable {
     case commandNamed(String)
     /// OSC 133;D.
     case commandFinished(exitCode: Int?)
+    /// OSC 7501 查询。终端回同样内容，Pi、OMP 才会开始报告状态。
+    case programStatusQuery
+    /// 前台程序开始或停止干活：以 OSC 7501 为准；程序没报告时，看标题里有没有盲文转圈字符。
+    case programWorking(Bool)
 }
 
 /// The in-memory terminal engine does not emit PWD callbacks for these OSC 7 reports.
@@ -140,6 +144,9 @@ struct RemoteDirectoryTracker {
     private var isAtInput = false
     private var isRunning = false
     private var isNamed = false
+    private var programState: String?
+    private var isTitleSpinning = false
+    private var isProgramWorking = false
 
     mutating func receive(_ data: Data) -> [RemoteShellEvent] {
         var events: [RemoteShellEvent] = []
@@ -172,6 +179,19 @@ struct RemoteDirectoryTracker {
             noteMark(value.dropFirst(4).split(separator: ";", omittingEmptySubsequences: false), into: &events)
             return
         }
+        if value == "7501;?" {
+            events.append(.programStatusQuery)
+            return
+        }
+        if value.hasPrefix("7501;") {
+            if let state = value.dropFirst(5).split(separator: ":").first(where: { $0.hasPrefix("state=") })?.dropFirst(6), state != "clear" {
+                programState = String(state)
+            } else {
+                programState = nil
+            }
+            noteProgramActivity(into: &events)
+            return
+        }
         guard value.hasPrefix("7;") else { return }
         let report = String(value.dropFirst(2))
         let path: String?
@@ -187,6 +207,8 @@ struct RemoteDirectoryTracker {
     }
 
     private mutating func noteTitle(_ raw: String, into events: inout [RemoteShellEvent]) {
+        isTitleSpinning = raw.unicodeScalars.contains { (0x2801...0x28FF).contains($0.value) }
+        noteProgramActivity(into: &events)
         let visible = String(String.UnicodeScalarView(raw.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }))
         let title = String(visible.trimmingCharacters(in: .whitespaces).prefix(RemoteDirectoryTracker.maxCommandLength))
         guard !title.isEmpty else { return }
@@ -203,6 +225,11 @@ struct RemoteDirectoryTracker {
 
     /// The directory title at a prompt arrives before input starts (133;B), so it never names a command.
     private mutating func noteMark(_ parts: [Substring], into events: inout [RemoteShellEvent]) {
+        if parts.first == "A" || parts.first == "C" || parts.first == "D" {
+            programState = nil
+            isTitleSpinning = false
+            noteProgramActivity(into: &events)
+        }
         switch parts.first {
         case "A":
             if isRunning {
@@ -231,5 +258,17 @@ struct RemoteDirectoryTracker {
         default:
             return
         }
+    }
+
+    private mutating func noteProgramActivity(into events: inout [RemoteShellEvent]) {
+        let isWorking: Bool
+        if let programState {
+            isWorking = programState == "working"
+        } else {
+            isWorking = isTitleSpinning
+        }
+        guard isWorking != isProgramWorking else { return }
+        isProgramWorking = isWorking
+        events.append(.programWorking(isWorking))
     }
 }
