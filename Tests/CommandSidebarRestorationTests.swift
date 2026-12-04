@@ -61,8 +61,8 @@ import ObjectiveC
         model.commandSidebars[remoteID]?.width = 350
         model.commandSidebars[remoteID]?.selectedCommandID = remoteSelection
         try check(model.commandSidebars[id]?.isExpanded == true, "保存前命令栏已展开")
-        try check(SessionSnapshot.load()?.tabs.first { $0.id == id }?.commandSidebar == model.commandSidebars[id],
-                  "改变展开状态、宽度和选择后及时保存")
+        let sidebarSaved = await saved { $0.tabs.first { $0.id == id }?.commandSidebar == model.commandSidebars[id] }
+        try check(sidebarSaved, "改变展开状态、宽度和选择后及时保存")
         try await model.prepareForApplicationExit(detachProcesses: false)
 
         let restored = try await restore(tabCount: 4)
@@ -76,8 +76,8 @@ import ObjectiveC
         print("PASS local/SSH sidebar expansion, width, selection, legacy defaults and visible layout")
 
         restored.commandSidebars[id]?.isExpanded = false
-        try check(SessionSnapshot.load()?.tabs.first { $0.id == id }?.commandSidebar?.isExpanded == false,
-                  "Esc 等直接收起命令栏的入口也及时保存")
+        let collapseSaved = await saved { $0.tabs.first { $0.id == id }?.commandSidebar?.isExpanded == false }
+        try check(collapseSaved, "Esc 等直接收起命令栏的入口也及时保存")
         try await restored.prepareForApplicationExit(detachProcesses: false)
         let collapsed = try await restore(tabCount: 4)
         try store.save(QuickCommand(alias: "本机", command: "pwd", scope: .local))
@@ -92,6 +92,16 @@ import ObjectiveC
         let closed = try await restore(tabCount: 3)
         try check(closed.commandSidebars[remoteID] == nil, "已关闭终端不留下命令栏状态")
         print("PASS collapsed state, independent terminals and closed terminal cleanup")
+    }
+
+    /// 会话写入合并后稍晚落盘，最多等 2 秒。
+    @MainActor static func saved(_ predicate: (SessionSnapshot) -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(2)
+        while Date() < deadline {
+            if let snapshot = SessionSnapshot.load(), predicate(snapshot) { return true }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return false
     }
 
     @MainActor static func restore(tabCount: Int) async throws -> AppModel {

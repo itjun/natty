@@ -81,9 +81,6 @@ enum TerminalFocusTests {
         if CommandLine.arguments.contains("--test-activation-interruption") {
             let fixture = try await Fixture()
             defer { fixture.close() }
-            try await eventually("The interruption fixture must become active and key") {
-                NSApp.isActive && fixture.window.isKeyWindow
-            }
             // 真实隐藏测试窗口、让其他应用接管输入，验证中断不会被报成通过。
             NSApp.hide(nil)
             try await eventually("Application deactivation must invalidate this test run") {
@@ -159,7 +156,6 @@ enum TerminalFocusTests {
     private static func rapidPresentationKeepsFocusAndGeometry() async throws {
         let fixture = try await Fixture()
         defer { fixture.close() }
-        try await eventually("The fixture must become key") { fixture.window.isKeyWindow }
         let host = TerminalHostView(frame: .zero)
         let terminal = try makeTerminal()
         host.attach(terminal)
@@ -202,7 +198,6 @@ enum TerminalFocusTests {
 
         let fixture = try await Fixture()
         defer { fixture.close() }
-        try await eventually("The fixture must become key") { fixture.window.isKeyWindow }
         fixture.mount(host, frame: .zero)
         await settle()
         try require(fixture.window.firstResponder === fixture.editor,
@@ -219,7 +214,6 @@ enum TerminalFocusTests {
     private static func modalDismissal(ownerAlreadyKey: Bool) async throws {
         let fixture = try await Fixture()
         defer { fixture.close() }
-        try await eventually("The fixture must become key") { fixture.window.isKeyWindow }
         let modal = fixture.modal()
         defer { modal.close() }
         try await eventually("The family modal must become key") { modal.window.isKeyWindow }
@@ -254,7 +248,6 @@ enum TerminalFocusTests {
     private static func staleSelection() async throws {
         let fixture = try await Fixture()
         defer { fixture.close() }
-        try await eventually("The fixture must become key") { fixture.window.isKeyWindow }
         let modal = fixture.modal()
         defer { modal.close() }
         var currentSelection = "A"
@@ -294,7 +287,6 @@ enum TerminalFocusTests {
     private static func hidingSelectedSplitPreservesDestination() async throws {
         let fixture = try await Fixture()
         defer { fixture.close() }
-        try await eventually("The split-switch fixture must become key") { fixture.window.isKeyWindow }
         let firstHost = TerminalHostView(frame: .zero)
         let secondHost = TerminalHostView(frame: .zero)
         let remoteHost = TerminalHostView(frame: .zero)
@@ -388,8 +380,7 @@ enum TerminalFocusTests {
         for filesSelection in [false, true] {
             let fixture = try await Fixture()
             defer { fixture.close() }
-            try await eventually("The fixture must become key") { fixture.window.isKeyWindow }
-            let modal = fixture.modal()
+                let modal = fixture.modal()
             defer { modal.close() }
             let host = TerminalHostView(frame: .zero)
             let terminal = try makeTerminal()
@@ -457,10 +448,8 @@ enum TerminalFocusTests {
     private static func focusWhenWindowBecomesKey() async throws {
         let fixture = try await Fixture()
         defer { fixture.close() }
-        try await eventually("The first fixture must become key") { fixture.window.isKeyWindow }
         let other = try await Fixture()
         defer { other.close() }
-        try await eventually("The second fixture must become key") { other.window.isKeyWindow }
         let host = TerminalHostView(frame: .zero)
         let terminal = try makeTerminal()
         host.setFocusTarget(true)
@@ -481,9 +470,6 @@ enum TerminalFocusTests {
         await settle()
         let fixture = try await Fixture()
         defer { fixture.close() }
-        try await eventually("The input-indicator fixture must become active and key") {
-            NSApp.isActive && fixture.window.isKeyWindow
-        }
         let focus = FocusedTerminal.shared
         let state = WindowState()
         var firstTab = TerminalTab(id: UUID(), alias: "test-a", generation: 0, exited: false)

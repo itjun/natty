@@ -13,8 +13,9 @@ struct TerminalCanvas: View {
     var dropRelay: CanvasDropRelay
     var interfaceIsDark: Bool
     /// `id` is the dragged divider, `split` the split it resizes (a detached segment gets its own split).
-    @State private var commandWidthDrag: (id: UUID, start: CGFloat)?
-    @State private var ratioDrag: (id: UUID, split: UUID, start: CGFloat)?
+    /// A drag lays out from these values and reaches the model only when it ends.
+    @State private var commandWidthDrag: (id: UUID, start: CGFloat, width: CGFloat)?
+    @State private var ratioDrag: (id: UUID, split: UUID, start: CGFloat, ratio: CGFloat)?
     /// Last on-screen content rect per tab. Hidden tabs keep this size/position so Ghostty
     /// does not resize the PTY to 1×1 (which reflows scrollback and jumps the cursor).
     @State private var lastContentFrame: [UUID: CGRect] = [:]
@@ -24,11 +25,15 @@ struct TerminalCanvas: View {
 
     var body: some View {
         GeometryReader { geo in
-            let root = model.displayRoot(in: window)
+            let root = model.displayRoot(in: window).map { root in
+                ratioDrag.map { PaneLayout.setRatio($0.split, to: $0.ratio, in: root) } ?? root
+            }
             let bounds = CGRect(origin: .zero, size: geo.size)
             let commandTab = model.commandSidebarTab(in: window)
-            let commandWidth = commandTab.map {
-                Self.commandSidebarWidth(model.sharedCommandSidebar(for: $0.id), canvasWidth: bounds.width)
+            let commandWidth = commandTab.map { tab in
+                var state = model.sharedCommandSidebar(for: tab.id)
+                if let drag = commandWidthDrag, drag.id == tab.id { state?.width = drag.width }
+                return Self.commandSidebarWidth(state, canvasWidth: bounds.width)
             } ?? 0
             let layout = Self.paneArea(bounds, commandSidebarWidth: commandWidth)
             let zoomed = model.zoomedPane(in: window)
@@ -61,12 +66,12 @@ struct TerminalCanvas: View {
                         dark: theme.isDark(interfaceIsDark: interfaceIsDark),
                         initialFontSize: tab.creationFontSize,
                         restoration: tab.restoration,
-                        isPresented: visible && window.section == .terminals && !window.presentation.fullFilesWorkspace
+                        isPresented: visible && window.section == .terminals && !window.presentation.filesVisible
 ,
                         isSelected: isSelected,
                         canFocus: {
                             window.selectedTabID == tab.id && window.section == .terminals &&
-                                !window.presentation.fullFilesWorkspace
+                                !window.presentation.filesVisible
                         },
                         takeInitialInput: { model.takeInitialInput(for: tab.id) },
                         takeRemoteStartupCommand: { model.takeRemoteStartupCommand(for: tab.id) },
@@ -165,13 +170,16 @@ struct TerminalCanvas: View {
                        let detached = model.detachDividerSegment(segment, of: divider.splitID, in: layout) {
                         split = detached
                     }
-                    ratioDrag = (divider.id, split, start)
+                    ratioDrag = (divider.id, split, start, start)
                 }
                 guard let drag = ratioDrag else { return }
                 guard divider.span > 1 else { return }
-                model.setSplitRatio(drag.split, to: drag.start + delta / divider.span)
+                ratioDrag?.ratio = drag.start + delta / divider.span
             },
-            onDragEnded: { ratioDrag = nil },
+            onDragEnded: {
+                if let drag = ratioDrag, drag.ratio != drag.start { model.setSplitRatio(drag.split, to: drag.ratio) }
+                ratioDrag = nil
+            },
             onDoubleClick: {
                 var split = divider.splitID
                 if let segment = divider.segment,
@@ -248,13 +256,16 @@ struct TerminalCanvas: View {
             .position(x: bounds.maxX - width / 2, y: bounds.midY)
             .zIndex(3)
         PaneDividerHandle(vertical: true, onHover: { _ in }, onDragChanged: { delta in
-            if commandWidthDrag?.id != tab.id { commandWidthDrag = (tab.id, width) }
+            if commandWidthDrag?.id != tab.id { commandWidthDrag = (tab.id, width, width) }
             guard let drag = commandWidthDrag else { return }
-            model.updateSharedCommandSidebar(for: tab.id) {
-                $0.width = min(SheetLayout.terminalCommandSidebarMaximumWidth,
-                               max(SheetLayout.terminalCommandSidebarMinimumWidth, drag.start - delta))
+            commandWidthDrag?.width = min(SheetLayout.terminalCommandSidebarMaximumWidth,
+                                          max(SheetLayout.terminalCommandSidebarMinimumWidth, drag.start - delta))
+        }, onDragEnded: {
+            if let drag = commandWidthDrag, drag.width != drag.start {
+                model.updateSharedCommandSidebar(for: drag.id) { $0.width = drag.width }
             }
-        }, onDragEnded: { commandWidthDrag = nil }, onDoubleClick: {
+            commandWidthDrag = nil
+        }, onDoubleClick: {
             model.updateSharedCommandSidebar(for: tab.id) { $0.width = SheetLayout.terminalCommandSidebarWidth }
         })
         .frame(width: 8, height: bounds.height)

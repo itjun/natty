@@ -177,6 +177,8 @@ struct TerminalThemeDescriptor: Identifiable, Equatable {
 
 struct TerminalThemeCatalog {
     static let shared: TerminalThemeCatalog = {
+        let signpost = LaunchSignpost.signposter.beginInterval("Theme Catalog")
+        defer { LaunchSignpost.signposter.endInterval("Theme Catalog", signpost) }
         do {
             guard let directory = Bundle.main.url(forResource: "GhosttyThemes", withExtension: nil) else {
                 throw CatalogError.invalid("GhosttyThemes")
@@ -209,6 +211,17 @@ struct TerminalThemeCatalog {
     }
 
     func theme(id: String) -> TerminalThemeDescriptor? { byID[id] }
+
+    /// Reads only this theme's file, so launch does not parse the whole catalog.
+    static func loadTheme(id: String) -> TerminalThemeDescriptor? {
+        if id == TerminalThemeDescriptor.defaultID { return .system }
+        let prefix = "ghostty:"
+        let name = String(id.dropFirst(prefix.count))
+        guard id.hasPrefix(prefix), !name.isEmpty, !name.contains("/"),
+              let file = Bundle.main.url(forResource: name, withExtension: "ghostty", subdirectory: "GhosttyThemes"),
+              let text = try? String(contentsOf: file, encoding: .utf8) else { return nil }
+        return try? TerminalThemeCatalog.parse(name: name, text: text)
+    }
 
     func filtered(search: String, isDark: Bool) -> [TerminalThemeDescriptor] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -275,11 +288,21 @@ final class TerminalThemePreferences: ObservableObject {
         "appearance.terminalTheme.shared." + (isDark ? "dark" : "light")
     }
 
+    /// Views ask for the selected theme on every update; each file is read once.
+    private static var loadedThemes: [String: TerminalThemeDescriptor] = [:]
+
+    private static func theme(id: String) -> TerminalThemeDescriptor? {
+        if let theme = TerminalThemePreferences.loadedThemes[id] { return theme }
+        let theme = TerminalThemeCatalog.loadTheme(id: id)
+        TerminalThemePreferences.loadedThemes[id] = theme
+        return theme
+    }
+
     static func selected(isDark: Bool? = nil,
                          defaults: UserDefaults = .standard) -> TerminalThemeDescriptor {
         let isDark = isDark ?? TerminalAppearance.stored(defaults: defaults).resolvesDark()
         func matchingTheme(_ id: String?) -> TerminalThemeDescriptor? {
-            guard let id, let theme = TerminalThemeCatalog.shared.theme(id: id),
+            guard let id, let theme = TerminalThemePreferences.theme(id: id),
                   theme.matchesAppearance(isDark: isDark) else { return nil }
             return theme
         }
@@ -305,7 +328,7 @@ final class TerminalThemePreferences: ObservableObject {
     func select(_ id: String, isDark: Bool? = nil) -> Bool {
         let interfaceIsDark = TerminalAppearance.stored().resolvesDark()
         let isDark = isDark ?? interfaceIsDark
-        guard let theme = TerminalThemeCatalog.shared.theme(id: id) else {
+        guard let theme = TerminalThemePreferences.theme(id: id) else {
             error = String(format: String(localized: "Could not load theme %@."), id)
             return false
         }

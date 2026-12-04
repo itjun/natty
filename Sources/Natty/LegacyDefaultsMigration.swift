@@ -15,6 +15,7 @@ enum LegacyDefaultsMigration {
     static func runIfNeeded() {
         guard Bundle.main.bundleIdentifier == ownDomain else { return }
         let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: renamedDomainDoneKey) else { return }
         let current = defaults.persistentDomain(forName: ownDomain) ?? [:]
         guard let migrated = migratedDefaults(
             current: current,

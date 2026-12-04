@@ -8,17 +8,42 @@ import Foundation
 /// agent socket match Terminal.app. The child is still `/usr/bin/ssh`, not a shell.
 actor SSHLaunchEnvironment {
     static let shared = SSHLaunchEnvironment()
+    /// The last login shell's `PATH` and `SSH_AUTH_SOCK`, so restored tabs need not wait for a new one.
+    static let savedLoginKey = "terminal.loginEnvironment"
 
+    private let defaults: UserDefaults
     private var cached: [String]?
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
 
     func get() -> [String] {
         if let cached { return cached }
-        let resolved = Self.resolve()
+        if var login = defaults.dictionary(forKey: SSHLaunchEnvironment.savedLoginKey) as? [String: String] {
+            // launchd gives the agent a new socket path after a reboot.
+            if let socket = login["SSH_AUTH_SOCK"], !FileManager.default.fileExists(atPath: socket) {
+                login["SSH_AUTH_SOCK"] = nil
+            }
+            let resolved = SSHLaunchEnvironment.resolve(login: login)
+            cached = resolved
+            Task.detached(priority: .utility) { [self] in
+                await update(login: SSHLaunchEnvironment.loginExports())
+            }
+            return resolved
+        }
+        return update(login: SSHLaunchEnvironment.loginExports())
+    }
+
+    @discardableResult
+    private func update(login: [String: String]) -> [String] {
+        defaults.set(login, forKey: SSHLaunchEnvironment.savedLoginKey)
+        let resolved = SSHLaunchEnvironment.resolve(login: login)
         cached = resolved
         return resolved
     }
 
-    private static func resolve() -> [String] {
+    private static func resolve(login: [String: String]) -> [String] {
         let launch = ProcessInfo.processInfo.environment
         var values: [String: String] = [:]
         for key in ["HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR"] {
@@ -28,7 +53,6 @@ actor SSHLaunchEnvironment {
         }
         if values["LANG"] == nil { values["LANG"] = "en_US.UTF-8" }
 
-        let login = loginExports()
         if let path = login["PATH"], !path.isEmpty {
             values["PATH"] = path
         } else {

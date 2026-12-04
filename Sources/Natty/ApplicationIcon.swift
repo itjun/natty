@@ -29,6 +29,12 @@ final class ApplicationIconManager {
     @discardableResult
     func restoreSystemIcon() -> Bool {
         NSApp.applicationIconImage = nil
+        let values = try? applicationURL.resourceValues(forKeys: [.customIconKey])
+        // 没有旧图标时不再改写应用包。
+        if FileManager.default.fileExists(atPath: applicationURL.path), values?.customIcon == nil {
+            defaults.set(ApplicationIcon.original.rawValue, forKey: ApplicationIcon.storageKey)
+            return true
+        }
         guard NSWorkspace.shared.setIcon(nil, forFile: applicationURL.path, options: []) else {
             NSLog("Natty: could not clear the legacy custom icon at %@", applicationURL.path)
             return false

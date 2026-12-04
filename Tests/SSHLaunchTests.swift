@@ -7,7 +7,7 @@ enum RemoteShell {
 
 @main
 enum SSHLaunchTests {
-    static func main() throws {
+    static func main() async throws {
         let ordinary = SSHCommand.arguments(alias: "example")
         expect(ordinary.suffix(2) == ["--", "example"], "ordinary SSH remains an interactive connection")
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("natty-ssh-launch-\(UUID().uuidString)")
@@ -46,6 +46,24 @@ enum SSHLaunchTests {
         let missing = try run(SSHCommand.remoteStartupCommand(directory: folder.appendingPathComponent("missing").path))
         expect(missing.status == 0 && missing.out.hasPrefix(NSHomeDirectory()), "a missing remote directory returns to home with a fresh login shell")
         expect(missing.err.contains("missing") && !missing.err.isEmpty, "directory restore failure is visible")
+
+        let suite = "natty-ssh-launch-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(["PATH": "/natty-saved/bin", "SSH_AUTH_SOCK": folder.appendingPathComponent("gone.sock").path],
+                     forKey: SSHLaunchEnvironment.savedLoginKey)
+        let environment = SSHLaunchEnvironment(defaults: defaults)
+        let saved = await environment.get()
+        expect(saved.contains("PATH=/natty-saved/bin"), "a restored tab starts with the saved login PATH")
+        expect(!saved.contains { $0.hasPrefix("SSH_AUTH_SOCK=") && $0.hasSuffix("gone.sock") }, "a vanished agent socket is not reused")
+        var refreshed = false
+        for _ in 0..<100 where !refreshed {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            let login = defaults.dictionary(forKey: SSHLaunchEnvironment.savedLoginKey) as? [String: String]
+            refreshed = login?["PATH"] != "/natty-saved/bin"
+        }
+        expect(refreshed, "the login shell refreshes the saved PATH in the background")
+        expect(!(await environment.get()).contains("PATH=/natty-saved/bin"), "later tabs use the refreshed PATH")
         print("ok")
     }
 

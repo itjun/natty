@@ -94,7 +94,7 @@ final class AppModel: ObservableObject {
     /// 按终端保存；同一分屏共用一列命令栏，展开和宽度一起改，选中的命令各记各的。
     @Published var commandSidebars: [UUID: TerminalCommandSidebarState] = [:] {
         didSet {
-            if commandSidebars != oldValue { persistSessionIfReady() }
+            if commandSidebars != oldValue { persistSession() }
         }
     }
     private var commandExecutions: [UUID: QuickCommandSidebarExecution] = [:]
@@ -108,7 +108,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var launchEnvironment: [String] = []
     /// Ordered membership and independently selectable display panels, including single-session workspaces.
     @Published private(set) var workspaces: [Workspace] = []
-    @Published private(set) var windows: [WindowState] = [WindowState(id: SessionSnapshot.load()?.windows?.first?.id ?? UUID())]
+    @Published private(set) var windows: [WindowState]
+    /// Decoded once: it names the main window here and brings its terminals back in `restoreLastSession`.
+    private var launchSnapshot: SessionSnapshot?
     var mainWindow: WindowState { windows[0] }
     private var lastKeyWindowID: UUID?
     var showingSettings: Bool { SettingsWindowController.shared.window?.isVisible == true }
@@ -123,6 +125,11 @@ final class AppModel: ObservableObject {
     private var lastExternalAt = Date.distantPast
     /// Writes wait until the saved session has been read, so an empty launch cannot erase it.
     private var acceptSessionWrites = false
+    /// One snapshot write covers a burst of changes; `flushSession` writes at once.
+    private var pendingSessionWrite: Task<Void, Never>?
+    private static let sessionWriteDelay: UInt64 = 400_000_000
+    /// Sidebar rows per window, reused until anything they are derived from changes.
+    private var panelRowsCache: [UUID: (inputs: PanelRowsInputs, rows: [TerminalPanelRow], rowIndex: [UUID: Int])] = [:]
     /// Set once the saved terminals are back (or there were none).
     private var sessionRestored = false
     /// Opens from Finder, `open`, other apps, or the command line that arrived before the
@@ -147,6 +154,12 @@ final class AppModel: ObservableObject {
     private static let autoReconnectDelays: [TimeInterval] = [1, 3, 8]
     private static let stableConnectionNanoseconds: UInt64 = 5_000_000_000
     private var configWatcher: SSHConfigWatcher?
+
+    init() {
+        let snapshot = SessionSnapshot.load()
+        launchSnapshot = snapshot
+        windows = [WindowState(id: snapshot?.windows?.first?.id ?? UUID())]
+    }
 
     // MARK: - Windows
 
@@ -203,7 +216,7 @@ final class AppModel: ObservableObject {
 
     /// The window whose sidebar lists this terminal.
     func window(containing tab: UUID) -> WindowState? {
-        windows.first { sidebarOrder(in: $0).contains(tab) }
+        windows.first { panelRow(for: tab, in: $0) != nil }
     }
 
     func window(showing workspaceID: UUID) -> WindowState? {
@@ -213,7 +226,41 @@ final class AppModel: ObservableObject {
 
     // MARK: - Complete terminal panels
 
+    /// Everything a window's rows are derived from. Unchanged collections compare by storage identity.
+    private struct PanelRowsInputs: Equatable {
+        var tabs: [TerminalTab]
+        var workspaces: [Workspace]
+        var hosts: [SSHHost]
+        var windowIDs: [UUID]
+        var looseMembers: [[SidebarBlock: [UUID]]]
+        var blocks: [SidebarBlock]
+        var zoomedPanes: [UUID: UUID]
+        var panelLastFocused: [UUID: UUID]
+        var panelTitles: [UUID: String]
+    }
+
     func panelRows(in window: WindowState) -> [TerminalPanelRow] {
+        cachedPanelRows(in: window).rows
+    }
+
+    private func cachedPanelRows(in window: WindowState) -> (rows: [TerminalPanelRow], rowIndex: [UUID: Int]) {
+        let inputs = PanelRowsInputs(tabs: tabs, workspaces: workspaces, hosts: hosts, windowIDs: windows.map(\.id),
+                                     looseMembers: windows.map(\.looseMembers), blocks: window.blocks,
+                                     zoomedPanes: window.zoomedPanes, panelLastFocused: window.panelLastFocused,
+                                     panelTitles: window.panelTitles)
+        if let cached = panelRowsCache[window.id], cached.inputs == inputs {
+            return (cached.rows, cached.rowIndex)
+        }
+        let rows = buildPanelRows(in: window)
+        var rowIndex: [UUID: Int] = [:]
+        for (index, row) in rows.enumerated() {
+            for leaf in row.leafIDs where rowIndex[leaf] == nil { rowIndex[leaf] = index }
+        }
+        panelRowsCache[window.id] = (inputs, rows, rowIndex)
+        return (rows, rowIndex)
+    }
+
+    private func buildPanelRows(in window: WindowState) -> [TerminalPanelRow] {
         var seen = Set<UUID>()
         return sidebarBlocks(in: window).flatMap { block in
             members(of: block, in: window).compactMap { id -> TerminalPanelRow? in
@@ -237,7 +284,8 @@ final class AppModel: ObservableObject {
     }
 
     func panelRow(for tabID: UUID, in window: WindowState) -> TerminalPanelRow? {
-        panelRows(in: window).first { $0.leafIDs.contains(tabID) }
+        let cached = cachedPanelRows(in: window)
+        return cached.rowIndex[tabID].map { cached.rows[$0] }
     }
 
     func paneNumber(for tabID: UUID, in window: WindowState) -> Int? {
@@ -283,7 +331,7 @@ final class AppModel: ObservableObject {
     private func rememberFocus(_ id: UUID, in window: WindowState) {
         let panelID = WorkspaceBoard.index(containing: id, in: workspaces)
             .flatMap { workspaces[$0].panel(containing: id)?.id } ?? id
-        window.panelLastFocused[panelID] = id
+        if window.panelLastFocused[panelID] != id { window.panelLastFocused[panelID] = id }
         window.terminalMRU.removeAll { $0 == id }
         window.terminalMRU.insert(id, at: 0)
     }
@@ -297,6 +345,7 @@ final class AppModel: ObservableObject {
         guard !isQuitting else { return }
         closeTabs(sidebarOrder(in: window))
         windows.removeAll { $0.id == window.id }
+        panelRowsCache[window.id] = nil
         if windows.isEmpty { windows = [WindowState()] }
         if lastKeyWindowID == window.id { lastKeyWindowID = windows.first?.id }
         persistSession()
@@ -495,8 +544,13 @@ final class AppModel: ObservableObject {
 
     private func revealSidebarRow(for id: UUID, in window: WindowState) {
         guard let row = panelRow(for: id, in: window) else { return }
-        window.presentation.collapsedConnectionGroups.remove(connectionGroup(for: row.block))
-        if let workspaceID = row.workspaceID { window.presentation.collapsedWorkspaces.remove(workspaceID) }
+        let group = connectionGroup(for: row.block)
+        if window.presentation.collapsedConnectionGroups.contains(group) {
+            window.presentation.collapsedConnectionGroups.remove(group)
+        }
+        if let workspaceID = row.workspaceID, window.presentation.collapsedWorkspaces.contains(workspaceID) {
+            window.presentation.collapsedWorkspaces.remove(workspaceID)
+        }
     }
 
     /// Sidebar members of any block, in sidebar order.
@@ -737,12 +791,12 @@ final class AppModel: ObservableObject {
 
     func selectTab(_ id: UUID, in window: WindowState, focusTerminal: Bool = true) {
         endZoomIfSwitching(to: id, in: window)
-        window.selectedTabID = id
+        if window.selectedTabID != id { window.selectedTabID = id }
         revealSidebarRow(for: id, in: window)
         rememberFocus(id, in: window)
         if focusTerminal {
-            window.presentation.filesVisible = false
-            window.section = .terminals
+            if window.presentation.filesVisible { window.presentation.filesVisible = false }
+            if window.section != .terminals { window.section = .terminals }
         }
         if window.sidebarAnchor == nil {
             window.sidebarAnchor = id
@@ -832,11 +886,11 @@ final class AppModel: ObservableObject {
     /// A multi-select stays put so focusing a pane does not drop the set.
     func notePaneFocused(_ id: UUID, in window: WindowState) {
         endZoomIfSwitching(to: id, in: window)
-        window.selectedTabID = id
+        if window.selectedTabID != id { window.selectedTabID = id }
         rememberFocus(id, in: window)
-        window.section = .terminals
+        if window.section != .terminals { window.section = .terminals }
         if window.sidebarSelection.count <= 1 {
-            window.sidebarSelection = [id]
+            if window.sidebarSelection != [id] { window.sidebarSelection = [id] }
             window.sidebarAnchor = id
         }
         if let tab = tabs.first(where: { $0.id == id }) {
@@ -1181,7 +1235,8 @@ final class AppModel: ObservableObject {
             networkRecoveryMonitor = monitor
             monitor.start()
         }
-        let snapshot = SessionSnapshot.load()
+        let snapshot = launchSnapshot ?? SessionSnapshot.load()
+        launchSnapshot = nil
         if let snapshot { restoreWindowStates(snapshot) }
         guard let snapshot, !snapshot.tabs.isEmpty else {
             showRestoredWindows()
@@ -1259,6 +1314,7 @@ final class AppModel: ObservableObject {
     }
 
     private func finishRestore() {
+        LaunchSignpost.signposter.emitEvent("Session Restored")
         SSHTerminalRegistry.startMonitoring()
         sessionRestored = true
         let queued = openRequestsAwaitingRestore
@@ -1276,17 +1332,13 @@ final class AppModel: ObservableObject {
         openRequestsAwaitingRestore.append(open)
     }
 
-    func persistSessionIfReady() {
-        persistSession()
-    }
-
     /// Flush the final output while native surfaces still exist, then commit
     /// the matching session metadata. No disk export runs during normal typing.
     func prepareForApplicationExit(detachProcesses: Bool = true) async throws {
         if acceptSessionWrites || !tabs.isEmpty {
             try SSHTerminalRegistry.saveOutputForApplicationExit(tabs: tabs)
         }
-        persistSession()
+        flushSession()
         if detachProcesses { SSHTerminalRegistry.detachProcessesForApplicationExit() }
     }
 
@@ -1539,7 +1591,8 @@ final class AppModel: ObservableObject {
                 guard let self else { return }
                 self.stableConnectionTasks[tabID] = nil
                 guard let index = self.tabs.firstIndex(where: { $0.id == tabID }) else { return }
-                guard self.tabs[index].generation == generation, !self.tabs[index].exited else { return }
+                guard self.tabs[index].generation == generation, !self.tabs[index].exited,
+                      self.tabs[index].reconnectAttempts != 0 || self.tabs[index].reconnecting else { return }
                 self.tabs[index].reconnectAttempts = 0
                 self.tabs[index].reconnecting = false
             }
@@ -1796,8 +1849,6 @@ final class AppModel: ObservableObject {
     }
 
     func showSection(_ section: AppSection, in window: WindowState) {
-        window.presentation.filesLayout = .sideBySide
-        window.presentation.filesExpanded = false
         window.presentation.filesVisible = section == .files
         if section != .terminals {
             // The independent Files page releases input without destroying terminal surfaces.
@@ -1816,8 +1867,7 @@ final class AppModel: ObservableObject {
         showSection(.terminals, in: window)
     }
 
-    /// Legacy callers may still pass a dock layout; Files always opens its independent page.
-    func selectFilesLayout(_ layout: FileWorkspaceLayout, in window: WindowState) {
+    func openFilesPage(in window: WindowState) {
         guard window.section != .files else { return }
         showFiles(for: window.selectedTabID, in: window)
     }
@@ -1839,14 +1889,9 @@ final class AppModel: ObservableObject {
 
     /// The Files area on the host of terminal `id`, in its current folder: that host's tab (a new
     /// one on the right), or a tab on this Mac. Without a terminal it just opens.
-    func showFiles(for id: UUID?, in window: WindowState, preserveRemoteDirectory: Bool = false,
-                   layout: FileWorkspaceLayout? = nil) {
+    func showFiles(for id: UUID?, in window: WindowState, preserveRemoteDirectory: Bool = false) {
         window.filesSourceTabID = id
-        updatePresentation(in: window) {
-            $0.filesVisible = true
-            $0.filesLayout = .sideBySide
-            $0.filesExpanded = false
-        }
+        updatePresentation(in: window) { $0.filesVisible = true }
         let workspace = fileWorkspace(for: window)
         if let id, let tab = tabs.first(where: { $0.id == id }) {
             if let alias = tab.alias, !alias.isEmpty {
@@ -1903,7 +1948,7 @@ final class AppModel: ObservableObject {
         if window.presentation.filesVisible {
             hideFiles(in: window)
         } else {
-            selectFilesLayout(window.presentation.filesLayout, in: window)
+            openFilesPage(in: window)
         }
     }
 
@@ -2471,7 +2516,23 @@ final class AppModel: ObservableObject {
         return changed
     }
 
-    private func persistSession() {
+    /// Sidebar structure is normalized at once; the snapshot itself is written shortly after.
+    func persistSession() {
+        guard acceptSessionWrites else { return }
+        syncBlocks()
+        syncLooseMembers()
+        guard pendingSessionWrite == nil else { return }
+        pendingSessionWrite = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: Self.sessionWriteDelay)
+            guard !Task.isCancelled else { return }
+            self?.flushSession()
+        }
+    }
+
+    /// Quitting and leaving the app cannot wait for the coalesced write.
+    func flushSession() {
+        pendingSessionWrite?.cancel()
+        pendingSessionWrite = nil
         guard acceptSessionWrites else { return }
         syncLocalWorkingDirectories()
         syncBlocks()
@@ -2713,9 +2774,7 @@ struct SessionSnapshot: Codable {
             panels.contains { $0.id == id && WorkspaceBoard.leafIDs($0.layout).count > 1 && PaneLayout.contains(leaf, in: $0.layout) }
         }
         window.filesSourceTabID = key.filesSourceTabID.flatMap { known.contains($0) ? $0 : nil }
-        window.section = key.section ?? (window.presentation.filesVisible && window.presentation.filesWorkspace ? .files : .terminals)
-        window.presentation.filesLayout = .sideBySide
-        window.presentation.filesExpanded = false
+        window.section = key.section ?? (window.presentation.filesVisible ? .files : .terminals)
         window.presentation.filesVisible = window.section == .files
     }
 

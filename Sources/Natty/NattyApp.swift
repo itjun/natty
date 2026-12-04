@@ -1,5 +1,23 @@
 import AppKit
+import os
 import SwiftUI
+
+/// 启动各阶段在 Instruments 和 `log show --signpost` 里可见。
+enum LaunchSignpost {
+    static let signposter = OSSignposter(subsystem: "com.itjun.natty", category: "Launch")
+    @MainActor private static var launch: OSSignpostIntervalState?
+
+    @MainActor static func begin() {
+        launch = signposter.beginInterval("Launch")
+    }
+
+    /// 第一个窗口内容出现；之后的重复出现不再记录。
+    @MainActor static func firstPaint() {
+        guard let state = launch else { return }
+        launch = nil
+        signposter.endInterval("Launch", state)
+    }
+}
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -16,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `AppModel` reads saved settings, so old defaults must be copied over first.
     override init() {
         CommandLineLaunch.handOffIfAnotherInstanceRuns()
+        LaunchSignpost.begin()
         LegacyDefaultsMigration.runIfNeeded()
         model = AppModel()
         commandArgumentPaths = CommandLineLaunch.existingCommandPaths()
@@ -49,26 +68,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let signpost = LaunchSignpost.signposter.beginInterval("Did Finish Launching")
+        defer { LaunchSignpost.signposter.endInterval("Did Finish Launching", signpost) }
         _ = FileTransferQueue.shared
         TerminalCommandLine.migrateInstalledLauncher()
         ApplicationIconManager.shared.restoreSystemIcon()
         AppearanceDriver.shared.reapply()
         TerminalDefaults.registerBundledFonts()
-        GhosttyRuntime.removeLeftoverConfigFiles()
         GhosttyRuntime.applyTerminalSettings()
         MainWindowManager.shared.attach(model: model)
         MainWindowManager.disableNativeWindowTabs()
         TerminalAutomation.model = model
         TerminalActivity.shared.model = model
         TerminalNotifications.shared.install()
-        AppUpdateController.shared.start(appDelegate: self)
         // Reading PATH from a login shell takes a moment; do it now so the first ⌘T does not wait.
         Task.detached(priority: .utility) { _ = await SSHLaunchEnvironment.shared.get() }
         model.watchSSHConfig()
         model.restoreLastSession()
         TerminalSecureInput.shared.start()
         NSApp.servicesProvider = ServiceProvider(model: model)
-        NSUpdateDynamicServices()
+        // Nothing here is needed for the first window or the restored terminals.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            MainActor.assumeIsolated {
+                LaunchSignpost.signposter.withIntervalSignpost("Deferred Launch Work") {
+                    AppUpdateController.shared.start(appDelegate: self)
+                    NSUpdateDynamicServices()
+                    GhosttyRuntime.removeLeftoverConfigFiles()
+                }
+            }
+        }
         DistributedNotificationCenter.default().addObserver(
             self,
             selector: #selector(receiveHandedOffRunRequest(_:)),
@@ -121,6 +149,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if !keyOnActiveSpace {
             model.revealForReopen()
         }
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        model.flushSession()
     }
 
     /// SwiftUI menus follow the revision themselves; Edit → Select All is an AppKit item and is re-bound
@@ -435,13 +467,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         try await exitPreparation.prepare { [self] in
             model.isQuitting = true
             TerminalSecureInput.shared.stop()
-            model.persistSessionIfReady()
+            model.flushSession()
             FileTransferQueue.shared.interruptForTermination()
             do { try await model.prepareForApplicationExit(detachProcesses: false) }
             catch {
                 model.isQuitting = false
                 model.isRestarting = false
-                model.persistSessionIfReady()
+                model.flushSession()
                 throw error
             }
         }
@@ -452,7 +484,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         exitPreparation.reset()
         model.isQuitting = false
         model.isRestarting = false
-        model.persistSessionIfReady()
+        model.flushSession()
     }
 
     func showExitPreparationError() {
@@ -463,7 +495,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        model.persistSessionIfReady()
+        model.flushSession()
         if model.isRestarting && !AppUpdateController.shared.isSparkleRestart {
             // Waits for this process to exit, so the new copy does not hand its launch back to us.
             let relaunch = Process()

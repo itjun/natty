@@ -99,10 +99,24 @@ enum TerminalFontSettings {
 
 @MainActor
 enum GhosttyRuntime {
-    static let controller = TerminalController(
-        configSource: appearanceConfigSource,
-        theme: TerminalThemePreferences.selected().configuration
-    )
+    /// Built with theme, appearance and terminal settings, so the launch-time apply calls change nothing.
+    static let controller = LaunchSignpost.signposter.withIntervalSignpost("Ghostty Config") {
+        let isDark = TerminalAppearance.stored().resolvesDark()
+        let theme = TerminalThemePreferences.selected(isDark: isDark)
+        let settings = TerminalSettings.load()
+        let snippet = TerminalSettings.parseCustomConfig(settings.customConfig).entries
+        let controller = TerminalController(
+            configSource: GhosttyRuntime.appearanceConfigSource,
+            theme: theme.configuration,
+            terminalConfiguration: GhosttyRuntime.terminalConfiguration(settings: settings, snippet: snippet)
+        )
+        // Rejected settings stay unapplied; clearing them lets `applyTerminalSettings` find the bad lines.
+        if controller.lastConfigurationIssue != nil {
+            controller.setTerminalConfiguration(TerminalConfiguration())
+        }
+        controller.setColorScheme(theme.isDark(interfaceIsDark: isDark) ? .dark : .light)
+        return controller
+    }
 
     /// The two marker files make Ghostty treat light and dark as distinct themes, so the
     /// appearance switch reloads colors. The colors themselves come from `TerminalTheme`.
@@ -621,12 +635,17 @@ enum SSHTerminalRegistry {
     private static var isStoppingProcesses = false
     private static let pendingProcessStops = DispatchGroup()
 
+    private static var monitorTicks = 0
+
     static func startMonitoring() {
         if directoryTimer == nil {
             directoryTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
                 MainActor.assumeIsolated {
+                    // Directories still reach the snapshot when the app resigns active or quits.
+                    guard NSApp.isActive, NSApp.windows.contains(where: { $0.occlusionState.contains(.visible) }) else { return }
+                    monitorTicks += 1
                     TerminalActivity.shared.model?.refreshLocalWorkingDirectories()
-                    SSHTerminalRegistry.refreshPrograms()
+                    SSHTerminalRegistry.refreshPrograms(inspectingDetached: monitorTicks % 4 == 0)
                 }
             }
             directoryTimer?.tolerance = 0.2
@@ -675,7 +694,7 @@ enum SSHTerminalRegistry {
         DispatchQueue.main.async {
             guard let view = views[id], let window = view.window else { return }
             if let state = MainWindowManager.shared.state(for: window),
-               state.presentation.filesVisible && state.presentation.filesWorkspace { return }
+               state.presentation.filesVisible { return }
             if let host = view.superview as? TerminalHostView {
                 host.requestFocus()
                 return
@@ -701,12 +720,14 @@ enum SSHTerminalRegistry {
 
     private static var inspectingPrograms: Set<String> = []
 
-    private static func refreshPrograms() {
+    /// Sessions without a view are asked over a socket, so `inspectingDetached` comes less often.
+    private static func refreshPrograms(inspectingDetached: Bool) {
         let processes = views.compactMap { id, view -> (String, TerminalProcess)? in
             guard view.processHost?.isRemote == false, let process = view.processHost?.process else { return nil }
             return (id, process)
         }
-        for tab in TerminalActivity.shared.model?.tabs ?? [] where tab.hasTerminal && !tab.exited && views[tab.sessionID] == nil {
+        let detached = inspectingDetached ? TerminalActivity.shared.model?.tabs ?? [] : []
+        for tab in detached where tab.hasTerminal && !tab.exited && views[tab.sessionID] == nil {
             let id = tab.sessionID
             guard !inspectingPrograms.contains(id), TerminalSessionConnection.hasSession(id) else { continue }
             inspectingPrograms.insert(id)

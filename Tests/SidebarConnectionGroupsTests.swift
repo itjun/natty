@@ -137,7 +137,6 @@ import SwiftUI
                 }
             }
             window.presentation.sidebarCollapsed = false
-            window.presentation.toolSidebarOpen = false
             native.contentViewController = NSHostingController(rootView: RootView(model: model, window: window))
             native.setContentSize(NSSize(width: 1100, height: 760))
             native.orderFrontRegardless()
@@ -218,6 +217,7 @@ import SwiftUI
         try check(model.panelRow(for: wl, in: window)?.block == .localGroup && model.panelRow(for: wr, in: window)?.block == .ungrouped, "Dissolving workspace preserves sessions and reclassifies")
 
         model.updatePresentation(in: window) { $0.collapsedConnectionGroups = [.local, .remote, .mixed] }
+        model.flushSession()
         let saved = try JSONDecoder().decode(SessionSnapshot.self, from: defaults.data(forKey: SessionSnapshot.storageKey)!)
         try check(saved.windows?.first?.presentation?.collapsedConnectionGroups == Set(SidebarConnectionGroup.allCases), "Collapse state persisted")
         try check(Set(saved.windows?.first?.mixedGroup ?? []) == [ml, mr], "Mixed split membership persisted")
@@ -261,6 +261,7 @@ import SwiftUI
         model.terminalDidExit(mr, code: nil, lived: 1)
         try check(model.tabs.first { $0.id == r2 }?.exited == true && model.tabs.first { $0.id == mr }?.exited == true,
                   "SSH failures retain disconnected terminals for reconnect")
+        model.flushSession()
         let afterExit = try JSONDecoder().decode(SessionSnapshot.self, from: defaults.data(forKey: SessionSnapshot.storageKey)!)
         let closedIDs: Set<UUID> = [ml, l1, wl, r1, wr]
         try check(closedIDs.isDisjoint(with: afterExit.tabs.map(\.id)), "Closed shells are absent from the saved session")

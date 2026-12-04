@@ -217,7 +217,6 @@ import SwiftUI
         defer { TerminalAutomation.model = nil }
         window.panelTitles = [panelID: "拖放目标组", outsider: "待加入终端"]
         window.presentation.sidebarCollapsed = false
-        window.presentation.toolSidebarOpen = false
         native.contentViewController = NSHostingController(rootView: RootView(model: model, window: window))
         native.setContentSize(NSSize(width: 1100, height: 760))
         native.orderFrontRegardless()
@@ -265,6 +264,7 @@ import SwiftUI
         let movedGroup = productionRelay.rowAnchors[first]!.view!
         try check(movedRow.convert(movedRow.bounds, to: nil).midY > movedGroup.convert(movedGroup.bounds, to: nil).midY,
                   "The production sidebar visibly renders the standalone terminal above the group")
+        model.flushSession()
         let gapSnapshot = try JSONDecoder().decode(SessionSnapshot.self, from: defaults.data(forKey: SessionSnapshot.storageKey)!)
         let restoredWindow = WindowState()
         gapSnapshot.apply(to: restoredWindow, keeping: Set(model.tabs.map(\.id)))
@@ -332,6 +332,7 @@ import SwiftUI
                   "Merging keeps every terminal exactly once")
         try check(window.draggingTabID == nil && window.draggingTabIDs.isEmpty && window.dropHighlight == nil,
                   "Releasing the drag clears its state and hover highlight")
+        model.flushSession()
         let saved = try JSONDecoder().decode(SessionSnapshot.self, from: defaults.data(forKey: SessionSnapshot.storageKey)!)
         try check(saved.workspaces.first { $0.id == split.id }?.panels.first?.id == panelID &&
                   saved.workspaces.first { $0.id == split.id }?.members.contains(outsider) == true,
@@ -421,6 +422,7 @@ import SwiftUI
         try check(model.panelRow(for: second, in: window)?.leafIDs == [first, second, outsider] &&
                   model.workspaces.first { $0.id == otherSplit.id } == otherSplit,
                   "Dragging between groups is reversible and leaves the other group's layout intact")
+        model.flushSession()
         let reorderedSnapshot = try JSONDecoder().decode(SessionSnapshot.self, from: defaults.data(forKey: SessionSnapshot.storageKey)!)
         try check(WorkspaceBoard.leafIDs(reorderedSnapshot.workspaces.first!.panels.first!.layout) == [first, second, outsider],
                   "The right-side order persists across session restoration")

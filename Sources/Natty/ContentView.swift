@@ -122,8 +122,8 @@ struct RootView: View {
         .onAppear {
             window.relay = dropRelay
             dropRelay.windowBox = window
-            GhosttyRuntime.applySelectedThemes()
             appearanceDriver.reapply()
+            LaunchSignpost.firstPaint()
         }
         .background(WorkspaceToolbar(model: model, state: window))
         .modifier(HostInformationPresentation(model: model, window: window))
@@ -200,7 +200,7 @@ struct RootView: View {
                     .accessibilityIdentifier("workspace.terminal")
                     .help(String(localized: "Switch Terminals and Files") + " (" + AppShortcuts.display(for: .openFileBrowser) + ")")
                 navigationRow("Files", symbol: "folder", active: filesMode) {
-                    model.selectFilesLayout(.sideBySide, in: window)
+                    model.openFilesPage(in: window)
                 }
                 .background(BoundsAnchor { dropRelay.filesButtonAnchor = $0 })
                 .accessibilityIdentifier("workspace.files")
@@ -414,11 +414,11 @@ struct RootView: View {
         return "\(number)-\(sessionTitle(tab))"
     }
 
-    private var filesMode: Bool { window.presentation.fullFilesWorkspace }
+    private var filesMode: Bool { window.presentation.filesVisible }
     private var commandsMode: Bool { window.section == .commands }
 
     private var workspaceSurface: some View {
-        WorkspaceContentSplit(presentation: window.presentation, onRatioChange: { _ in }) {
+        WorkspaceContentSplit(presentation: window.presentation) {
             detail
         } files: {
             FilesDockView(model: model, window: window, relay: dropRelay)
@@ -641,8 +641,7 @@ struct RootView: View {
 
     private func beginWorkspaceRename(_ workspace: Workspace) {
         if WorkspaceChromeLayout.temporarilyCollapseSidebar(totalWidth: availableWidth,
-            sidebarWidth: CGFloat(sidebarWidth), filesVisible: window.presentation.filesVisible,
-            filesWorkspace: true) {
+            sidebarWidth: CGFloat(sidebarWidth), filesVisible: window.presentation.filesVisible) {
             model.hideFiles(in: window)
         }
         model.updatePresentation(in: window) { $0.sidebarCollapsed = false }

@@ -66,7 +66,6 @@ import SwiftUI
         TerminalAutomation.model = model
         defer { TerminalAutomation.model = nil }
         window.presentation.sidebarCollapsed = false
-        window.presentation.toolSidebarOpen = false
         native.contentViewController = NSHostingController(rootView: RootView(model: model, window: window))
         native.setContentSize(NSSize(width: 1200, height: 760))
         native.orderFrontRegardless()
@@ -236,6 +235,7 @@ import SwiftUI
         try Self.check(terminals.allSatisfy { $0.window === native && $0.processHost == nil } &&
             model.tabs.allSatisfy { tab in terminals.contains { $0 === SSHTerminalRegistry.automationView(tab.sessionID) } },
             "Pane moves retain the existing terminal views without starting a shell")
+        model.flushSession()
         let saved = try JSONDecoder().decode(SessionSnapshot.self, from: defaults.data(forKey: SessionSnapshot.storageKey)!)
         try Self.check(saved.workspaces == model.workspaces, "The moved split layout is persisted")
         try await gesture(from: titleCenter(ids[3]), to: nil)

@@ -129,7 +129,7 @@ import ObjectiveC
             try check(model.tabs.contains { $0.id == firstTab } && model.tabs.contains { $0.id == secondTab }, "Closing terminal \(iteration) must preserve unrelated sessions")
             try check(!model.tabs.contains { $0.id == terminal }, "Closed terminal \(iteration) must be released")
         }
-        model.persistSessionIfReady()
+        model.flushSession()
         let saved = SessionSnapshot.load()!
         try check(saved.windows?.count == 1 && saved.tabs.count == 2, "The saved session has one window with the two original sessions")
         try await secureInput(model, home: home)
