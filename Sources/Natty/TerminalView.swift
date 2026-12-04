@@ -103,17 +103,11 @@ enum GhosttyRuntime {
     static let controller = LaunchSignpost.signposter.withIntervalSignpost("Ghostty Config") {
         let isDark = TerminalAppearance.stored().resolvesDark()
         let theme = TerminalThemePreferences.selected(isDark: isDark)
-        let settings = TerminalSettings.load()
-        let snippet = TerminalSettings.parseCustomConfig(settings.customConfig).entries
         let controller = TerminalController(
             configSource: GhosttyRuntime.appearanceConfigSource,
             theme: theme.configuration,
-            terminalConfiguration: GhosttyRuntime.terminalConfiguration(settings: settings, snippet: snippet)
+            terminalConfiguration: GhosttyRuntime.terminalConfiguration(settings: TerminalSettings.load())
         )
-        // Rejected settings stay unapplied; clearing them lets `applyTerminalSettings` find the bad lines.
-        if controller.lastConfigurationIssue != nil {
-            controller.setTerminalConfiguration(TerminalConfiguration())
-        }
         controller.setColorScheme(theme.isDark(interfaceIsDark: isDark) ? .dark : .light)
         return controller
     }
@@ -132,24 +126,7 @@ enum GhosttyRuntime {
     /// Called once at launch and again after any `TerminalSettings` value changes. Not per view update.
     /// Ghostty only re-renders when the generated configuration actually differs.
     static func applyTerminalSettings() {
-        let settings = TerminalSettings.load()
-        let custom = TerminalSettings.parseCustomConfig(settings.customConfig)
-        // Ghostty refuses a whole configuration over one bad line, so a broken snippet line
-        // would also block every settings change. Lines it refuses are dropped one by one.
-        let fit = TerminalSnippetFit.fit(custom.entries) { entries in
-            let configuration = terminalConfiguration(settings: settings, snippet: entries)
-            controller.setTerminalConfiguration(configuration)
-            // False can mean unchanged; the committed configuration is the acceptance check.
-            if controller.terminalConfiguration != configuration {
-                return controller.lastConfigurationIssue ?? String(localized: "Ghostty gave no reason")
-            }
-            return nil
-        }
-        let diagnostics = TerminalConfigDiagnostics.shared
-        diagnostics.skippedLines = custom.skippedLines
-        diagnostics.invalidLines = custom.invalidLines
-        diagnostics.rejectedLines = fit.rejected
-        diagnostics.engineIssue = fit.baseIssue
+        controller.setTerminalConfiguration(terminalConfiguration(settings: TerminalSettings.load()))
     }
 
     /// The engine package writes `ghostty-config-<UUID>.conf` for every applied configuration and removes
@@ -200,13 +177,9 @@ enum GhosttyRuntime {
         return nil
     }
 
-    /// Settings first, then the advanced snippet, so a snippet line wins over the same setting.
     /// 外壳统一管理背景透明度，文字和光标保持不透明。
-    private static func terminalConfiguration(
-        settings: TerminalSettings,
-        snippet: [TerminalConfigEntry]
-    ) -> TerminalConfiguration {
-        let entries = (settings.configEntries() + snippet).filter { !TerminalSettings.presetColorKeys.contains($0.key) }
+    private static func terminalConfiguration(settings: TerminalSettings) -> TerminalConfiguration {
+        let entries = settings.configEntries().filter { !TerminalSettings.presetColorKeys.contains($0.key) }
         return TerminalConfiguration { builder in
             // 面板只在 TerminalCanvas 铺一次底色，Metal 负责文字与显式 ANSI 色块。
             builder.withBackgroundOpacity(0)
@@ -216,21 +189,6 @@ enum GhosttyRuntime {
         }
     }
 
-}
-
-/// What the last `applyTerminalSettings()` left out or Ghostty rejected, for the advanced settings page.
-@MainActor
-final class TerminalConfigDiagnostics: ObservableObject {
-    static let shared = TerminalConfigDiagnostics()
-
-    /// Snippet lines dropped because the app owns their key.
-    @Published var skippedLines: [String] = []
-    /// Snippet lines without `key = value`.
-    @Published var invalidLines: [String] = []
-    /// Snippet lines Ghostty refused. The settings and the other snippet lines were applied without them.
-    @Published var rejectedLines: [TerminalConfigRejection] = []
-    /// Ghostty refused the settings even without the snippet; nil when it accepted them.
-    @Published var engineIssue: String?
 }
 
 /// `ssh` copies `TERM` from its own environment onto the remote pty.

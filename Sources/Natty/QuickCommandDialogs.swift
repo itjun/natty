@@ -1,6 +1,22 @@
 import AppKit
 import SwiftUI
 
+/// Shared with the editor: remote homes and folders are resolved on the target host.
+enum QuickCommandDirectory {
+    static func resolve(_ value: String, host: String?) async throws -> String {
+        var path = value
+        if path == "~" || path.hasPrefix("~/") {
+            path = try await fileSystem(for: host).home() + String(path.dropFirst())
+        }
+        guard QuickCommand.validPath(path) else { throw QuickCommandError.invalidDirectory }
+        path = QuickCommand.path(path)
+        if host == nil {
+            guard ExternalOpen.validatedDirectory(path) != nil else { throw QuickCommandError.invalidDirectory }
+        } else { _ = try await fileSystem(for: host).list(path) }
+        return path
+    }
+}
+
 struct QuickCommandEditor: View {
     @State private var name: String
     @State private var command: String

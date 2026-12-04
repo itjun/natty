@@ -266,7 +266,6 @@ struct WindowChrome: Equatable {
     let isDark: Bool
     let isSystem: Bool
     var isThemeTinted = false
-    var syntaxPalette: [String]?
     /// 整窗共用一张主题渐变，仅从内部卡片之间的间隙露出。
     var gradientColors: [Color]?
     var isGradientEnabled: Bool { gradientColors != nil }

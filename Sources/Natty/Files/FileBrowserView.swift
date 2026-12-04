@@ -526,7 +526,7 @@ struct FileColumnView: View {
         }
         .clickableCursor()
         .onTapGesture(count: 2) {
-            if entry.isDirectory, FilePreviewPolicy.kind(for: entry) == nil {
+            if entry.isDirectory {
                 workspace.open(entry, in: column, window: window)
             }
         }
@@ -635,8 +635,7 @@ struct FileColumnView: View {
             return .handled
         case .rightArrow:
             guard press.modifiers.intersection([.shift, .control, .command, .option]).isEmpty, column.selection.count == 1,
-                  let entry = column.selectedEntries.first, entry.isDirectory,
-                  FilePreviewPolicy.kind(for: entry) == nil else { return .ignored }
+                  let entry = column.selectedEntries.first, entry.isDirectory else { return .ignored }
             column.open(entry.path)
             return .handled
         case .leftArrow:

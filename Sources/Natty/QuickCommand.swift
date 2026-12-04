@@ -176,7 +176,7 @@ enum QuickCommandError: LocalizedError {
 struct QuickCommandLibrary: Codable, Equatable {
     var version = 1
     var commands: [QuickCommand] = []
-    /// Display-only context for migration. Never trusted to automatically bind a host.
+    /// 已不再使用；旧版本解码时要求有这个键，删掉会让降级后的应用读不了指令库。
     var hostHints: [String: String] = [:]
 
     static func decode(_ data: Data) throws -> Self {
@@ -193,39 +193,6 @@ struct QuickCommandLibrary: Codable, Equatable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         return try encoder.encode(self)
-    }
-}
-
-enum QuickCommandConflict: String, CaseIterable, Identifiable {
-    case keep, replace, copy
-    var id: String { rawValue }
-    var title: String {
-        switch self {
-        case .keep: return String(localized: "Keep Existing")
-        case .replace: return String(localized: "Replace Existing")
-        case .copy: return String(localized: "Import as Copy")
-        }
-    }
-}
-
-enum QuickCommandMerge {
-    static func merge(existing: [QuickCommand], incoming: [QuickCommand], choices: [UUID: QuickCommandConflict]) -> [QuickCommand] {
-        var result = existing
-        for item in incoming {
-            if let index = result.firstIndex(where: { $0.id == item.id }) {
-                if result[index] == item { continue }
-                switch choices[item.id] ?? .keep {
-                case .keep: continue
-                case .replace: result[index] = item
-                case .copy:
-                    var copy = item
-                    copy.id = UUID()
-                    copy.order = (result.map(\.order).max() ?? -1) + 1
-                    result.append(copy)
-                }
-            } else { result.append(item) }
-        }
-        return result
     }
 }
 

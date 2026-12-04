@@ -104,18 +104,13 @@ enum FamilyAppearanceTests {
             GhosttyRuntime.applySelectedThemes()
             check(true, true, "icons and legacy colors cannot change the preset")
         }
-        defaults.set("background = #ff0000\nforeground = #000000\npalette = 2=#0000ff\ncursor-color = #ff0000\nselection-background = #ff0000\ntheme = Dracula\nfont-feature = ss01\n", forKey: TerminalSettings.customConfigKey)
         defaults.set(17.0, forKey: TerminalSettings.fontSizeKey)
         GhosttyRuntime.applyTerminalSettings()
         do {
             let rendered = GhosttyRuntime.controller.terminalConfiguration.rendered
             expect(rendered.contains("font-size = 17"), "font settings still apply")
-            expect(!rendered.contains("#ff0000") && !rendered.contains("Dracula") && !rendered.contains("2=#0000ff"), "custom colors never reach the shared engine")
         }
-        let parsedSnippet = TerminalSettings.parseCustomConfig(defaults.string(forKey: TerminalSettings.customConfigKey)!)
-        expect(parsedSnippet.skippedLines.count == 6 && parsedSnippet.entries.contains { $0.key == "font-feature" },
-               "snippet parser protects theme colors while retaining non-color entries")
-        check(true, true, "blocked custom colors preserve preset and buffer")
+        check(true, true, "font settings preserve preset and buffer")
         TerminalThemeTests.run(defaults: defaults, views: views, sessions: sessions)
         let settingsModel = AppModel()
         let state = settingsModel.mainWindow

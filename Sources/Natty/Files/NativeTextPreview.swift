@@ -9,7 +9,6 @@ enum PreviewCodeStyle {
 
 struct PreviewThemeStyle {
     let chrome: WindowChrome
-    let syntaxColors: [NSColor]
     var background: NSColor { NSColor(chrome.background) }
     var foreground: NSColor { NSColor(chrome.text) }
     var bright: NSColor { foreground }
@@ -21,42 +20,9 @@ struct PreviewThemeStyle {
     var hoverLine: NSColor { accent.withAlphaComponent(0.04) }
     var occurrence: NSColor { accent.withAlphaComponent(0.18) }
     var bracket: NSColor { accent.withAlphaComponent(0.25) }
-    /// Built once per theme: a large file asks for these tens of thousands of times.
-    private let scopeAttributes: [String: [NSAttributedString.Key: Any]]
-    private let plainAttributes: [NSAttributedString.Key: Any]
-    private static let italic = NSFontManager.shared.convert(PreviewCodeStyle.font, toHaveTrait: .italicFontMask)
-
-    init(chrome: WindowChrome) {
-        self.chrome = chrome
-        let base = NSColor(chrome.background).usingColorSpace(.sRGB)!
-        let background = RGBColor(red: base.redComponent, green: base.greenComponent, blue: base.blueComponent)
-        let ink = NSColor(chrome.text).usingColorSpace(.sRGB)!
-        let target = RGBColor(red: ink.redComponent, green: ink.greenComponent, blue: ink.blueComponent)
-        let colors = (chrome.syntaxPalette ?? AppTheme.colors(isDark: chrome.isDark).ansi).map {
-            NSColor(RGBColor.ensureContrast(RGBColor(ghosttyHex: $0)!, against: background,
-                                           toward: target, minimum: 4.5).color)
-        }
-        syntaxColors = colors
-        let comment: [NSAttributedString.Key: Any] = [.foregroundColor: NSColor(chrome.secondary), .font: PreviewThemeStyle.italic]
-        var scopes = ["comment": comment, "quote": comment]
-        for (roots, color) in [(["keyword", "selector-tag", "literal", "deletion"], colors[1]),
-                               (["section", "attribute", "attr", "built_in", "type"], colors[4]),
-                               (["string", "title", "name"], colors[3]), (["number", "meta"], colors[5]),
-                               (["addition"], colors[2])] {
-            for root in roots { scopes[root] = [.foregroundColor: color] }
-        }
-        scopeAttributes = scopes
-        plainAttributes = [.foregroundColor: NSColor(chrome.text)]
-    }
-
-    func attributes(for scope: String) -> [NSAttributedString.Key: Any] {
-        let root = String(scope[..<(scope.firstIndex(of: ".") ?? scope.endIndex)])
-        return scopeAttributes[root] ?? plainAttributes
-    }
 }
 
 struct NativeTextPreview: NSViewRepresentable {
-    @Environment(\.windowChrome) private var chrome
     let text: String
     let path: String
     let findRequest: Int
@@ -64,7 +30,6 @@ struct NativeTextPreview: NSViewRepresentable {
 
     final class Coordinator {
         var text: String?, path: String?, findRequest = 0
-        var highlighting: Task<Void, Never>?
     }
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -76,18 +41,11 @@ struct NativeTextPreview: NSViewRepresentable {
 
     func updateNSView(_ container: PreviewCodeContainer, context: Context) {
         let view = container.code
-        view.applySyntaxPalette(chrome.syntaxPalette)
         view.onClose = onClose
         if context.coordinator.text != text || context.coordinator.path != path {
             context.coordinator.text = text
             context.coordinator.path = path
-            context.coordinator.highlighting?.cancel()
             view.load(text)
-            context.coordinator.highlighting = Task { @MainActor [weak view] in
-                let tokens = await PreviewSyntax.shared.tokens(in: text, path: path)
-                guard !Task.isCancelled, !tokens.isEmpty, let view, view.string == text else { return }
-                view.apply(tokens: tokens)
-            }
         }
         if context.coordinator.findRequest != findRequest {
             context.coordinator.findRequest = findRequest
@@ -96,8 +54,6 @@ struct NativeTextPreview: NSViewRepresentable {
             view.performFindPanelAction(item)
         }
     }
-
-    static func dismantleNSView(_ view: PreviewCodeContainer, coordinator: Coordinator) { coordinator.highlighting?.cancel() }
 }
 
 /// Keep the gutter outside the scroll view. NSRulerView can float over text in a
@@ -189,7 +145,6 @@ final class PreviewTextView: NSTextView, NSTextViewDelegate, NSLayoutManagerDele
     private var hoveredLine: Int?
     private var hoverTracking: NSTrackingArea?
     private var replacingText = false
-    private var syntaxTokens: [PreviewSyntaxToken] = []
     private var occurrenceSearch: Task<Void, Never>?
     private static let paragraph: NSParagraphStyle = {
         let paragraph = NSMutableParagraphStyle()
@@ -204,7 +159,7 @@ final class PreviewTextView: NSTextView, NSTextViewDelegate, NSLayoutManagerDele
         chrome.background = .black
         return chrome
     }()
-    private(set) var style = PreviewThemeStyle(chrome: PreviewTextView.readingChrome)
+    let style = PreviewThemeStyle(chrome: PreviewTextView.readingChrome)
 
     init() {
         let storage = NSTextStorage()
@@ -259,56 +214,19 @@ final class PreviewTextView: NSTextView, NSTextViewDelegate, NSLayoutManagerDele
         return true
     }
 
-    func applySyntaxPalette(_ palette: [String]?) {
-        guard style.chrome.syntaxPalette != palette else { return }
-        var chrome = PreviewTextView.readingChrome
-        chrome.syntaxPalette = palette
-        style = PreviewThemeStyle(chrome: chrome)
-        paint(syntaxTokens, resetting: true)
-    }
-
     func load(_ text: String) {
         occurrenceRanges = []; matchedBrackets = []; hoveredLine = nil
         replacingText = true
         textStorage?.setAttributedString(NSAttributedString(string: text, attributes: [
             .foregroundColor: style.foreground, .font: PreviewCodeStyle.font, .paragraphStyle: PreviewTextView.paragraph]))
         replacingText = false
-        syntaxTokens = []
         index = PreviewTextIndex(text)
-        paint([], resetting: false)
-        sizeToFit()
-        enclosingScrollView?.contentView.scroll(to: .zero)
-        if let scroll = enclosingScrollView { scroll.reflectScrolledClipView(scroll.contentView) }
-    }
-
-    /// `load` already set the plain colors; only a repaint has earlier token colors to clear.
-    func apply(tokens: [PreviewSyntaxToken]) {
-        let isPainted = !syntaxTokens.isEmpty
-        syntaxTokens = tokens
-        index = PreviewTextIndex(index.text as String, tokens: tokens)
-        paint(tokens, resetting: isPainted)
-    }
-
-    private func paint(_ tokens: [PreviewSyntaxToken], resetting: Bool) {
-        guard let storage = textStorage else { return }
-        let selection = selectedRanges
-        let scrollOrigin = enclosingScrollView?.contentView.bounds.origin
-        storage.beginEditing()
-        if resetting {
-            storage.addAttributes([.foregroundColor: style.foreground, .font: PreviewCodeStyle.font],
-                                  range: NSRange(location: 0, length: storage.length))
-        }
-        for token in tokens { storage.addAttributes(style.attributes(for: token.scope), range: token.range) }
-        storage.endEditing()
-        if selectedRanges != selection { selectedRanges = selection }
         refreshHighlights()
         lineGutter?.superview?.needsLayout = true
         lineGutter?.superview?.layoutSubtreeIfNeeded()
-        if let scroll = enclosingScrollView, let scrollOrigin {
-            scroll.tile()
-            scroll.contentView.scroll(to: scrollOrigin)
-            scroll.reflectScrolledClipView(scroll.contentView)
-        }
+        sizeToFit()
+        enclosingScrollView?.contentView.scroll(to: .zero)
+        if let scroll = enclosingScrollView { scroll.reflectScrolledClipView(scroll.contentView) }
     }
 
     func textViewDidChangeSelection(_ notification: Notification) { refreshHighlights() }
@@ -440,5 +358,85 @@ final class PreviewLineGutter: NSView {
             let size = label.size(withAttributes: attributes)
             label.draw(at: NSPoint(x: bounds.width - size.width - 10, y: row.minY + (row.height - size.height) / 2), withAttributes: attributes)
         }
+    }
+}
+
+/// UTF-16 indices match NSTextView, including Chinese, emoji and CRLF files.
+struct PreviewTextIndex {
+    let text: NSString
+    let lineStarts: [Int]
+    let bracketPairs: [Int: Int]
+    private static let word = try! NSRegularExpression(pattern: #"[\p{L}\p{N}_$]+"#)
+
+    init(_ string: String) {
+        text = string as NSString
+        var units = [UInt16](repeating: 0, count: text.length)
+        text.getCharacters(&units, range: NSRange(location: 0, length: units.count))
+        var lines = [0], pairs: [Int: Int] = [:], stack: [(UInt16, Int)] = []
+        // 应用以 Debug 构建安装，逐字的 for-in 区间迭代比下标循环慢数倍。
+        var index = 0
+        while index < units.count {
+            let unit = units[index]
+            defer { index += 1 }
+            if unit == 10 || unit == 13 && (index + 1 == units.count || units[index + 1] != 10) { lines.append(index + 1) }
+            let opening: UInt16?
+            switch unit {
+            case 40, 91, 123: opening = nil
+            case 41: opening = 40
+            case 93: opening = 91
+            case 125: opening = 123
+            default: continue
+            }
+            guard let opening else {
+                stack.append((unit, index))
+                continue
+            }
+            if let last = stack.last, last.0 == opening {
+                stack.removeLast(); pairs[index] = last.1; pairs[last.1] = index
+            } else { stack.removeAll() }
+        }
+        lineStarts = lines
+        bracketPairs = pairs
+    }
+
+    func line(at location: Int) -> Int {
+        var low = 0, high = lineStarts.count
+        while low + 1 < high {
+            let middle = (low + high) / 2
+            if lineStarts[middle] <= location { low = middle } else { high = middle }
+        }
+        return low
+    }
+
+    func matchingBrackets(at location: Int) -> [NSRange] {
+        for position in [location, location - 1] {
+            if let pair = bracketPairs[position] { return [NSRange(location: position, length: 1), NSRange(location: pair, length: 1)] }
+        }
+        return []
+    }
+
+    func occurrences(for selection: NSRange) -> [NSRange] {
+        guard selection.location != NSNotFound, NSMaxRange(selection) <= text.length else { return [] }
+        var target = selection
+        let wholeWord = selection.length == 0
+        if wholeWord {
+            let line = text.lineRange(for: selection)
+            guard let word = PreviewTextIndex.word.matches(in: text as String, range: line).first(where: {
+                $0.range.location <= selection.location && NSMaxRange($0.range) >= selection.location
+            }) else { return [] }
+            target = word.range
+        }
+        guard target.length >= (wholeWord ? 1 : 2), target.length <= 200 else { return [] }
+        let needle = text.substring(with: target)
+        guard needle.rangeOfCharacter(from: .newlines) == nil, !needle.trimmingCharacters(in: .whitespaces).isEmpty else { return [] }
+        let escaped = NSRegularExpression.escapedPattern(for: needle)
+        let pattern = wholeWord ? #"(?<![\p{L}\p{N}_$])"# + escaped + #"(?![\p{L}\p{N}_$])"# : escaped
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return [] }
+        var ranges: [NSRange] = []
+        regex.enumerateMatches(in: text as String, range: NSRange(location: 0, length: text.length)) { match, _, stop in
+            if let match { ranges.append(match.range) }
+            if ranges.count >= 1000 { stop.pointee = true }
+        }
+        return ranges.count > 1 ? ranges : []
     }
 }

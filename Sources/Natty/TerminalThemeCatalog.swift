@@ -86,7 +86,6 @@ struct TerminalThemeColors: Equatable {
     func applicationChrome() -> WindowChrome {
         var chrome = WindowChrome(isDark: isDark)
         chrome.isThemeTinted = true
-        chrome.syntaxPalette = ansi
         let base = RGBColor(ghosttyHex: background)!
         let neutral = RGBColor(ghosttyHex: isDark ? "18191C" : "F7F7F9")!
         let surface = base.mixed(with: neutral, amount: isDark ? 0.18 : 0.72)

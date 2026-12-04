@@ -6,56 +6,6 @@ struct TerminalConfigEntry: Equatable {
     let value: String
 }
 
-/// The advanced snippet split into lines Ghostty gets and lines left out, for the settings page.
-struct TerminalCustomConfigParse: Equatable {
-    var entries: [TerminalConfigEntry] = []
-    /// Lines whose key the app owns, e.g. `font-size = 30`.
-    var skippedLines: [String] = []
-    /// Lines without `=` or without a key.
-    var invalidLines: [String] = []
-}
-
-/// A snippet line Ghostty refused, with the engine's message.
-struct TerminalConfigRejection: Equatable, Hashable {
-    let line: String
-    let issue: String
-}
-
-/// Which snippet entries go into the configuration when Ghostty rejects the whole of it.
-struct TerminalSnippetFit: Equatable {
-    var accepted: [TerminalConfigEntry] = []
-    var rejected: [TerminalConfigRejection] = []
-    /// Ghostty rejected the settings alone, so no snippet line is to blame.
-    var baseIssue: String?
-
-    /// `tryApply` applies the settings plus the given snippet entries and returns nil when Ghostty
-    /// accepted them, or its message. Each accepted call is committed, so the last accepted call is
-    /// what stays applied. Line by line only after the whole snippet failed.
-    static func fit(
-        _ entries: [TerminalConfigEntry],
-        tryApply: ([TerminalConfigEntry]) -> String?
-    ) -> TerminalSnippetFit {
-        var result = TerminalSnippetFit()
-        if tryApply(entries) == nil {
-            result.accepted = entries
-            return result
-        }
-        if let issue = tryApply([]) {
-            result.baseIssue = issue
-            return result
-        }
-        for entry in entries {
-            if let issue = tryApply(result.accepted + [entry]) {
-                let line = "\(entry.key) = \(entry.value)"
-                result.rejected.append(TerminalConfigRejection(line: line, issue: issue))
-            } else {
-                result.accepted.append(entry)
-            }
-        }
-        return result
-    }
-}
-
 /// Every terminal preference in one place. Each field has its own UserDefaults key and maps to
 /// one Ghostty config key, so a Ghostty config file can be imported field by field.
 /// Defaults reproduce what the app rendered before these settings existed.
@@ -133,10 +83,6 @@ struct TerminalSettings: Equatable {
     /// Enabled feature names; anything in `bellFeatureNames` not listed is off.
     var bellFeatures: Set<String>
 
-    // Advanced
-    /// Extra `key = value` lines appended after everything else.
-    var customConfig: String
-
     // MARK: - Limits and fixed values
 
     static let minFontSize: Double = 10
@@ -184,12 +130,9 @@ struct TerminalSettings: Equatable {
         optionAsAlt: .on,
         shellIntegration: .detect,
         shellIntegrationFeatures: TerminalSettings.ghosttyDefaultShellIntegrationFeatures,
-        bellFeatures: TerminalSettings.ghosttyDefaultBellFeatures,
-        customConfig: ""
+        bellFeatures: TerminalSettings.ghosttyDefaultBellFeatures
     )
 
-    /// Keys the advanced snippet may not set: the app drives them itself, or they would
-    /// make Ghostty read files outside the app. `keybind` is allowed, see `keybindConflictsWithApp`.
     /// 配色只来自完整预设；包含能间接覆盖底色的图片与着色器入口。
     static let presetColorKeys: Set<String> = [
         "theme", "background", "foreground", "palette", "bold-color",
@@ -198,17 +141,6 @@ struct TerminalSettings: Equatable {
         "background-image", "background-image-opacity", "background-image-position",
         "background-image-fit", "background-image-repeat", "custom-shader", "custom-shader-animation",
     ]
-
-    static let managedKeys: Set<String> = TerminalSettings.presetColorKeys.union([
-        "font-family",
-        "font-size",
-        "background-opacity",
-        "theme",
-        "clipboard-write",
-        "mouse-shift-capture",
-        "config-file",
-        "config-default-files",
-    ])
 
     /// Ghostty's macOS default triggers for the actions in the app's Terminal menu and Edit → Find
     /// (Config.zig). Unbound so only the app's shortcuts run them, even after the user rebinds one elsewhere.
@@ -281,7 +213,6 @@ struct TerminalSettings: Equatable {
     static let shellIntegrationKey = "terminal.shellIntegration"
     static let shellIntegrationFeaturesKey = "terminal.shellIntegrationFeatures"
     static let bellFeaturesKey = "terminal.bellFeatures"
-    static let customConfigKey = "terminal.customConfig"
 
     /// Every key `save` writes.
     static let storageKeys = [
@@ -307,12 +238,11 @@ struct TerminalSettings: Equatable {
         TerminalSettings.shellIntegrationKey,
         TerminalSettings.shellIntegrationFeaturesKey,
         TerminalSettings.bellFeaturesKey,
-        TerminalSettings.customConfigKey,
     ]
 
     // MARK: - Load / save
 
-    /// 只读取保留的设置项；已隐藏的选项始终使用默认值，忽略旧偏好和自定义片段。
+    /// 只读取保留的设置项；已隐藏的选项始终使用默认值，忽略旧偏好。
     static func load(from defaults: UserDefaults = .standard) -> TerminalSettings {
         let fallback = TerminalSettings.defaults
         var settings = fallback
@@ -364,7 +294,6 @@ struct TerminalSettings: Equatable {
         defaults.set(shellFeatures.joined(separator: ","), forKey: TerminalSettings.shellIntegrationFeaturesKey)
         let bell = TerminalSettings.bellFeatureNames.filter { bellFeatures.contains($0) }
         defaults.set(bell.joined(separator: ","), forKey: TerminalSettings.bellFeaturesKey)
-        defaults.set(customConfig, forKey: TerminalSettings.customConfigKey)
     }
 
     static func clampedFontSize(_ size: Double) -> Double {
@@ -399,7 +328,7 @@ struct TerminalSettings: Equatable {
 
     // MARK: - Rendering
 
-    /// Settings plus the fixed lines the app always needs. The advanced snippet is not included.
+    /// Settings plus the fixed lines the app always needs.
     func configEntries() -> [TerminalConfigEntry] {
         var entries: [TerminalConfigEntry] = []
         func add(_ key: String, _ value: String) {
@@ -499,75 +428,6 @@ struct TerminalSettings: Equatable {
             }
         }
         return parts.joined(separator: ",")
-    }
-
-    /// Splits the advanced snippet. Keys in `managedKeys` are skipped so the snippet cannot break the app.
-    static func parseCustomConfig(_ text: String) -> TerminalCustomConfigParse {
-        var result = TerminalCustomConfigParse()
-        for rawLine in text.components(separatedBy: .newlines) {
-            let line = rawLine.trimmingCharacters(in: .whitespaces)
-            if line.isEmpty || line.hasPrefix("#") {
-                continue
-            }
-            guard let equals = line.firstIndex(of: "=") else {
-                result.invalidLines.append(line)
-                continue
-            }
-            let key = line[..<equals].trimmingCharacters(in: .whitespaces)
-            let value = line[line.index(after: equals)...].trimmingCharacters(in: .whitespaces)
-            if key.isEmpty {
-                result.invalidLines.append(line)
-                continue
-            }
-            if TerminalSettings.managedKeys.contains(key) {
-                result.skippedLines.append(line)
-                continue
-            }
-            if key == "keybind" && TerminalSettings.keybindConflictsWithApp(value) {
-                result.skippedLines.append(line)
-                continue
-            }
-            result.entries.append(TerminalConfigEntry(key: key, value: value))
-        }
-        return result
-    }
-
-    /// Snippet keybinds come after the fixed `keybind = super+c=unbind`, and keybinds accumulate,
-    /// so only these would undo it: an empty value or `clear` (both reset every binding) and any
-    /// binding whose trigger, or the first step of a sequence, is ⌘C.
-    static func keybindConflictsWithApp(_ rawValue: String) -> Bool {
-        let value = TerminalSettings.unquoted(rawValue.trimmingCharacters(in: .whitespaces))
-        if value.isEmpty || value == "clear" {
-            return true
-        }
-        guard let equals = value.firstIndex(of: "=") else { return false }
-        var trigger = String(value[..<equals]).lowercased()
-        var stripped = true
-        while stripped {
-            stripped = false
-            for prefix in ["global:", "all:", "unconsumed:", "performable:"] where trigger.hasPrefix(prefix) {
-                trigger.removeFirst(prefix.count)
-                stripped = true
-            }
-        }
-        if let sequenceStart = trigger.firstIndex(of: ">") {
-            trigger = String(trigger[..<sequenceStart])
-        }
-        var hasSuper = false
-        var otherModifier = false
-        var key = ""
-        for rawPart in trigger.split(separator: "+") {
-            let part = rawPart.trimmingCharacters(in: .whitespaces)
-            switch part {
-            case "super", "cmd", "command":
-                hasSuper = true
-            case "alt", "opt", "option", "ctrl", "control", "shift":
-                otherModifier = true
-            default:
-                key = part
-            }
-        }
-        return hasSuper && !otherModifier && (key == "c" || key == "key_c")
     }
 
     // MARK: - Import

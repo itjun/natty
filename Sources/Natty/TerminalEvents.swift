@@ -446,10 +446,8 @@ final class TerminalActivity: ObservableObject {
 
     func commandFinished(sessionID: String, terminal: SSHTerminalNSView, exitCode: Int?, durationNanos: UInt64) {
         guard let model, let tab = model.tab(forSession: sessionID) else { return }
-        let entries = TerminalSettings.parseCustomConfig(TerminalSettings.load().customConfig).entries
-        let policy = CommandFinishedPolicy.from(entries)
         let duration = TimeInterval(durationNanos) / 1_000_000_000
-        let actions = policy.actions(exitCode: exitCode, duration: duration, attended: isAttended(tab))
+        let actions = CommandFinishedPolicy.fallback.actions(exitCode: exitCode, duration: duration, attended: isAttended(tab))
         if actions.bell {
             ringBell(sessionID: sessionID, terminal: terminal)
         }

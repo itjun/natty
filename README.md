@@ -41,7 +41,7 @@ GitHub 上的 [CI](https://github.com/itjun/natty/actions/workflows/ci.yml) 只�
 
 ### 第三方组件
 
-终端引擎、Swift 封装、Sparkle、Shell 集成、字体、语法高亮和图标等第三方内容保留各自的许可证与署名，详见 `Vendor/libghostty-spm/LICENSE`、`Resources/Sparkle.LICENSE.txt`、`Resources/Fonts/SymbolsNerdFont-LICENSE.txt`、`Resources/PreviewSyntax.LICENSE.txt`、`Resources/FileIcons-NOTICE.txt` 和 `Resources/shell-integration/` 中的许可文件。
+终端引擎、Swift 封装、Sparkle、Shell 集成、字体和图标等第三方内容保留各自的许可证与署名，详见 `Vendor/libghostty-spm/LICENSE`、`Resources/Sparkle.LICENSE.txt`、`Resources/Fonts/SymbolsNerdFont-LICENSE.txt`、`Resources/FileIcons-NOTICE.txt` 和 `Resources/shell-integration/` 中的许可文件。
 
 ### 许可证
 
@@ -77,7 +77,7 @@ The [CI workflow](https://github.com/itjun/natty/actions/workflows/ci.yml) compi
 
 ### Third-party components
 
-The terminal engine, Swift wrappers, Sparkle, shell integration, fonts, syntax highlighting, and icons keep their own licenses and attribution. See `Vendor/libghostty-spm/LICENSE`, `Resources/Sparkle.LICENSE.txt`, `Resources/Fonts/SymbolsNerdFont-LICENSE.txt`, `Resources/PreviewSyntax.LICENSE.txt`, `Resources/FileIcons-NOTICE.txt`, and the license files under `Resources/shell-integration/`.
+The terminal engine, Swift wrappers, Sparkle, shell integration, fonts, and icons keep their own licenses and attribution. See `Vendor/libghostty-spm/LICENSE`, `Resources/Sparkle.LICENSE.txt`, `Resources/Fonts/SymbolsNerdFont-LICENSE.txt`, `Resources/FileIcons-NOTICE.txt`, and the license files under `Resources/shell-integration/`.
 
 ### License
 

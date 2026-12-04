@@ -375,7 +375,7 @@ final class FileColumn: ObservableObject, Identifiable {
         showPreview(current.entry, using: encoding)
     }
 
-    /// 仅允许支持的图片和文档；在创建临时目录或下载前拒绝其他类型。
+    /// 仅允许支持的图片；在创建临时目录或下载前拒绝其他类型。
     func showQuickLook(_ entry: FileEntry, window: NSWindow?) {
         guard FilePreviewPolicy.kind(for: entry) == .quickLook else { return }
         let request = UUID()
@@ -914,7 +914,7 @@ final class FileWorkspace: ObservableObject {
         }
     }
 
-    /// 文件夹进入目录；只有文本、图片和文档打开预览。
+    /// 文件夹进入目录；只有文本和图片打开预览。
     func open(_ entry: FileEntry, in column: FileColumn, window: NSWindow?) {
         focus(column)
         if FilePreviewPolicy.kind(for: entry) != nil {

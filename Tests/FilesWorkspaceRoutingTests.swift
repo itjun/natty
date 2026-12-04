@@ -1571,12 +1571,8 @@ private struct FilesWorkspaceRoutingTests {
             local.selection == [localPath] && local.preview?.decoded?.text == localSource
         }
         try await settleDrawer()
-        guard let code = descendants(window.contentView!).first(where: { ($0 as? NSTextView)?.string == localSource }) as? PreviewTextView else {
+        guard descendants(window.contentView!).contains(where: { ($0 as? PreviewTextView)?.string == localSource }) else {
             throw TestFailure(description: "File drawer must mount the native code surface")
-        }
-        try await eventually("bundled Python highlighting") {
-            code.textStorage?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
-                == code.style.attributes(for: "keyword")[.foregroundColor] as? NSColor
         }
         guard let left = find("files.preview.\(local.id)") else { throw TestFailure(description: "Local file opens its own preview card") }
         // macOS 27 起系统给预览卡片额外约 8pt 垂直内边距，只约束量级。

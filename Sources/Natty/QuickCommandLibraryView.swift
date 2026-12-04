@@ -1,6 +1,4 @@
-import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct QuickCommandLibraryView: View {
     @ObservedObject var model: AppModel
@@ -402,9 +400,6 @@ struct QuickCommandLibraryView: View {
          FamilyMenuItem(title: String(localized: "Save to Library"), enabled: item.scope != .all,
                         action: { model.copyLibraryCommand(item.id, to: .common, in: window) }),
          FamilyMenuItem(title: String(localized: "Edit"), action: { requestEdit(item) }),
-         FamilyMenuItem(title: String(localized: "Copy Quick Command"), action: {
-             do { try QuickCommandClipboard.copy([item]) } catch { self.error = error.localizedDescription }
-         }),
          FamilyMenuItem(title: String(localized: "Copy Command Text"), action: { CommandClipboard.copy(item.command) }),
          FamilyMenuItem(title: String(localized: "Duplicate Command"), action: {
              var copy = item
@@ -549,15 +544,7 @@ struct QuickCommandLibraryHeader: View {
     var showsPlusButton = false
     @ObservedObject private var store = QuickCommandStore.shared
     @Environment(\.windowChrome) private var chrome
-    @State private var importing: QuickCommandLibrary?
-    @State private var pasteRequest: QuickCommandPasteRequest?
-    @State private var historyPresented = false
     private var collection: QuickCommandCollection { window.commandLibraryCollection }
-    private var maintenanceContext: QuickCommandContext {
-        let current = model.currentTerminalContext(in: window)
-        if collection == .common || collection.host == current.host { return current }
-        return QuickCommandContext(host: collection.host)
-    }
 
     var body: some View {
         HStack(spacing: Theme.Space.xs) {
@@ -580,25 +567,6 @@ struct QuickCommandLibraryHeader: View {
                 .accessibilityLabel(Text("Actions"))
                 .accessibilityIdentifier("quickCommands.library.actions")
         }
-        .familySheet(isPresented: optionalBinding($importing), width: SheetLayout.commandLibrary, height: SheetLayout.commandLibraryHeight) {
-            if let importing { QuickCommandImportView(library: importing, hosts: model.hosts) { self.importing = nil } }
-        }
-        .familySheet(isPresented: optionalBinding($pasteRequest), width: SheetLayout.quickCommand, height: SheetLayout.quickCommandHeight) {
-            if let pasteRequest {
-                QuickCommandPasteView(request: pasteRequest, onClose: { self.pasteRequest = nil }, onSaved: { additions in
-                    self.pasteRequest = nil
-                    if let first = additions.first {
-                        window.isCommandLibraryDraftDirty = false
-                        window.commandLibraryDraft = nil
-                        window.commandLibraryCollection = QuickCommandCollection.owner(of: first)
-                        window.commandLibrarySelection = first.id
-                    }
-                }).id(pasteRequest.id)
-            }
-        }
-        .familySheet(isPresented: $historyPresented, width: SheetLayout.commandLibrary, height: SheetLayout.commandLibraryHeight) {
-            QuickCommandHistoryView(context: maintenanceContext, hosts: model.hosts) { historyPresented = false }
-        }
     }
 
     private func startNewCommand() {
@@ -610,43 +578,9 @@ struct QuickCommandLibraryHeader: View {
     private var libraryActions: [FamilyMenuItem] {
         [FamilyMenuItem(title: String(localized: "New Quick Command"), enabled: store.loadError == nil,
                         action: startNewCommand),
-         FamilyMenuItem(title: String(localized: "Add from History"), enabled: store.loadError == nil,
-                        action: { historyPresented = true }),
-         FamilyMenuItem(title: String(localized: "Paste Quick Commands…"), enabled: store.loadError == nil, action: {
-             do { pasteRequest = try QuickCommandPasteRequest(transfer: QuickCommandClipboard.read(), context: maintenanceContext) }
-             catch { window.commandLibraryMessage = error.localizedDescription }
-         }),
          FamilyMenuItem(title: String(localized: "Copy Collection Commands"), enabled: store.commands.contains(where: collection.contains), action: {
-             do { try QuickCommandClipboard.copy(store.commands.filter(collection.contains).sorted(by: QuickCommand.displayOrder)) }
-             catch { window.commandLibraryMessage = error.localizedDescription }
-         }),
-         .separator,
-         FamilyMenuItem(title: String(localized: "Import Commands"), action: importLibrary),
-         FamilyMenuItem(title: String(localized: "Export Commands"), enabled: store.loadError == nil, action: exportLibrary)]
-    }
-
-    private func importLibrary() {
-        let owner = NSApp.keyWindow
-        defer { owner?.makeKeyAndOrderFront(nil) }
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]; panel.allowsMultipleSelection = false
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            guard (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? Int.max) <= 32 * 1024 * 1024 else { throw QuickCommandError.invalidBackup }
-            importing = try QuickCommandLibrary.decode(Data(contentsOf: url))
-        } catch { window.commandLibraryMessage = error.localizedDescription }
-    }
-    private func exportLibrary() {
-        let owner = NSApp.keyWindow
-        defer { owner?.makeKeyAndOrderFront(nil) }
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [.json]; panel.nameFieldStringValue = "Natty-commands.json"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let referencedHosts = Set(store.commands.compactMap(\.host))
-            let hints = Dictionary(uniqueKeysWithValues: model.hosts.filter { referencedHosts.contains($0.alias) }.map { ($0.alias, $0.subtitle) })
-            try QuickCommandLibrary(commands: store.commands, hostHints: hints).encoded().write(to: url, options: .atomic)
-        } catch { window.commandLibraryMessage = error.localizedDescription }
+             CommandClipboard.copy(store.commands.filter(collection.contains).sorted(by: QuickCommand.displayOrder).map(\.command).joined(separator: "\n"))
+         })]
     }
 }
 
@@ -699,110 +633,5 @@ struct QuickCommandLibraryNavigation: View {
                     QuickCommandCopyTarget(chrome: chrome) { model.copyLibraryCommand($0, to: value, in: window) }
                 }
             }
-    }
-}
-
-struct QuickCommandImportView: View {
-    let library: QuickCommandLibrary
-    let hosts: [SSHHost]
-    let onClose: () -> Void
-    @ObservedObject private var store = QuickCommandStore.shared
-    @State private var hostMap: [String: String] = [:]
-    @State private var paths: [UUID: String] = [:]
-    @State private var choices: [UUID: QuickCommandConflict] = [:]
-    @State private var busy = false
-    @State private var error: String?
-    @Environment(\.windowChrome) private var chrome
-
-    private var incomingHosts: [String] { Array(Set(library.commands.compactMap(\.host))).sorted() }
-    var body: some View {
-        CommandDialog(title: "Restore Command Library", close: onClose) {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text("Review host mappings and folders. Unresolved bindings are imported disabled until repaired.")
-                        .font(Theme.Font.rowMeta).foregroundStyle(chrome.secondary)
-                    Text(String(format: String(localized: "%d commands in this backup"), library.commands.count)).font(Theme.Font.sectionTitle)
-                    ForEach(incomingHosts, id: \.self) { alias in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(verbatim: alias)
-                                if let hint = library.hostHints[alias] { Text(verbatim: hint).font(Theme.Font.rowMeta).foregroundStyle(chrome.secondary) }
-                            }
-                            Spacer()
-                            FamilyPicker(value: Binding(get: { hostMap[alias] ?? "" }, set: { hostMap[alias] = $0 }),
-                                options: [("", String(localized: "Not mapped"))] + hosts.map { ($0.alias, $0.alias) })
-                        }
-                    }
-                    Divider()
-                    ForEach(library.commands) { item in
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text(verbatim: item.alias).font(Theme.Font.sectionTitle)
-                                Spacer()
-                                if let existing = store.commands.first(where: { $0.id == item.id }) {
-                                    if existing == item { Text("Unchanged — skip").font(Theme.Font.rowMeta).foregroundStyle(chrome.secondary) }
-                                    else {
-                                        FamilyPicker(value: Binding(get: { choices[item.id] ?? .keep }, set: { choices[item.id] = $0 }),
-                                            options: QuickCommandConflict.allCases.map { ($0, $0.title) })
-                                    }
-                                } else { Text("New").font(Theme.Font.rowMeta).foregroundStyle(chrome.secondary) }
-                            }
-                            Text(verbatim: item.command).font(.system(size: 12, design: .monospaced)).lineLimit(3).textSelection(.enabled)
-                            Text(verbatim: [item.scope.title, item.host].compactMap { $0 }.joined(separator: " · "))
-                                .font(Theme.Font.rowMeta).foregroundStyle(chrome.secondary)
-                            if let path = item.directory {
-                                CommandTextField(text: Binding(get: { paths[item.id] ?? path }, set: { paths[item.id] = $0 }),
-                                    placeholder: String(localized: "Working Directory"), identifier: "quickCommands.import.path." + item.id.uuidString)
-                                    .frame(height: 32)
-                            }
-                            Divider()
-                        }
-                    }
-                    if let error { Text(verbatim: error).foregroundStyle(chrome.danger) }
-                }
-            }
-        } actions: {
-            if busy { ProgressView().controlSize(.small) }
-            Button("Cancel", action: onClose).buttonStyle(FamilyButtonStyle())
-            Button("Merge Commands", action: merge).buttonStyle(FamilyButtonStyle(kind: .primary)).disabled(busy)
-                .accessibilityIdentifier("quickCommands.import.merge")
-        }
-    }
-    private func merge() {
-        busy = true
-        Task {
-            var incoming: [QuickCommand] = []
-            var checked: [String: Bool] = [:]
-            for original in library.commands {
-                if let existing = store.commands.first(where: { $0.id == original.id }), existing == original || (choices[original.id] ?? .keep) == .keep {
-                    continue
-                }
-                var item = original
-                item.needsRepair = false
-                if let host = original.host {
-                    if let mapped = hostMap[host], !mapped.isEmpty { item.host = mapped }
-                    else { item.needsRepair = true }
-                }
-                if let originalPath = original.directory {
-                    let newPath = paths[item.id] ?? originalPath
-                    if QuickCommand.validPath(newPath) { item.directory = QuickCommand.path(newPath) }
-                    else { item.needsRepair = true }
-                    if !item.needsRepair, let path = item.directory {
-                        let key = (item.host ?? "") + "\0" + path
-                        if checked[key] == nil {
-                            if item.host == nil { checked[key] = ExternalOpen.validatedDirectory(path) != nil }
-                            else { checked[key] = (try? await fileSystem(for: item.host).list(path)) != nil }
-                        }
-                        if checked[key] != true { item.needsRepair = true }
-                    }
-                }
-                incoming.append(item)
-            }
-            do {
-                try store.replace(QuickCommandMerge.merge(existing: store.commands, incoming: incoming, choices: choices))
-                onClose()
-            } catch { self.error = error.localizedDescription }
-            busy = false
-        }
     }
 }

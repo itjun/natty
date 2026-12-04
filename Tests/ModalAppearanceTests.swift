@@ -41,22 +41,12 @@ import SwiftUI
         try await checkCommandPreview(item, model: model)
         state.commandLibraryCollection = QuickCommandCollection.owner(of: item)
         state.commandLibrarySelection = item.id
-        let paste = try QuickCommandPasteRequest(transfer: QuickCommandTransfer(commands: [item]), context: context)
-        if let language = ProcessInfo.processInfo.environment["NATTY_TEST_LANGUAGE"] {
-            let expectedImport = language == "zh-Hans" ? "导入" : "Import"
-            let expectedExport = language == "zh-Hans" ? "导出" : "Export"
-            expect(String(localized: "Import…") == expectedImport, "\(language) import label is complete")
-            expect(String(localized: "Export…") == expectedExport, "\(language) export label is complete")
-        }
         let fixtures: [(String, CGFloat, CGFloat, AnyView)] = [
             ("host picker", SheetLayout.search, SheetLayout.sessionBodyHeight, AnyView(HostPicker(model: model, window: state))),
             ("command editor", SheetLayout.commandEditor, SheetLayout.commandEditorHeight, AnyView(QuickCommandEditor(item: item, onClose: {}))),
             ("command details", SheetLayout.quickCommand, SheetLayout.quickCommandHeight, AnyView(QuickCommandDetails(item: item, onClose: {}))),
             ("command confirmation", SheetLayout.quickCommand, SheetLayout.quickCommandHeight, AnyView(QuickCommandConfirmation(confirmation: QuickCommandConfirmationTarget(item: item, context: context), model: model, window: state, onClose: {}))),
-            ("command paste", SheetLayout.quickCommand, SheetLayout.quickCommandHeight, AnyView(QuickCommandPasteView(request: paste, onClose: {}, onSaved: { _ in }))),
             ("command library", SheetLayout.commandLibrary, SheetLayout.commandLibraryHeight, AnyView(QuickCommandLibraryView(model: model, window: state, onClose: {}))),
-            ("command history", SheetLayout.commandLibrary, SheetLayout.commandLibraryHeight, AnyView(QuickCommandHistoryView(context: context, hosts: [], onClose: {}))),
-            ("command import", SheetLayout.commandLibrary, SheetLayout.commandLibraryHeight, AnyView(QuickCommandImportView(library: QuickCommandLibrary(commands: [item]), hosts: [], onClose: {}))),
         ]
         let owner = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 1101, height: 801), styleMask: [.titled], backing: .buffered, defer: false)
         owner.isReleasedWhenClosed = false
@@ -111,8 +101,12 @@ import SwiftUI
                     expect(actions != nil && invoke(actions!, "accessibilityPerformPress"), "library opens its actions menu")
                     await settle()
                     let menuLabels = probe.menu?.items.map(\.title) ?? []
-                    for title in [String(localized: "New Quick Command"), String(localized: "Import Commands"), String(localized: "Export Commands")] {
+                    for title in [String(localized: "New Quick Command"), String(localized: "Copy Collection Commands")] {
                         expect(menuLabels.contains(title), "library actions include \(title)")
+                    }
+                    for title in [String(localized: "Import Commands"), String(localized: "Export Commands"),
+                                  String(localized: "Add from History"), String(localized: "Paste Quick Commands…")] {
+                        expect(!menuLabels.contains(title), "library actions omit \(title)")
                     }
                     FamilyMenuPresenter.shared.dismiss()
                     let button = elements(card).first { object in

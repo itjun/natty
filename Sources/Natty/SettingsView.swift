@@ -20,7 +20,6 @@ enum SettingsLayout {
     /// Font preview box; fixed so the card does not jump while the size slider moves.
     static let fontPreviewHeight: CGFloat = 96
     /// Advanced snippet editor.
-    static let customConfigEditorHeight: CGFloat = 160
     /// Read-only view of the configuration Ghostty is running with.
     static let renderedConfigHeight: CGFloat = 260
     /// Control column on the right of a `SettingsRow`: sliders, segmented pickers, menus.

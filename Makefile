@@ -112,7 +112,7 @@ test: test-release-signing test-ssh-configuration test-command-transparency test
 	swiftc -parse-as-library -o /tmp/natty-app-update-tests Sources/Natty/AppUpdate.swift Tests/AppUpdateTests.swift
 	/tmp/natty-app-update-tests
 	NATTY_REMOTE_INTEGRATION_TEST=1 python3 scripts/test-quick-command-bridge.py
-	swiftc -parse-as-library -o /tmp/natty-quick-command-tests Sources/Natty/QuickCommand.swift Sources/Natty/QuickCommandTransfer.swift Sources/Natty/LegacyDefaultsMigration.swift Sources/Natty/QuickCommandStore.swift Sources/Natty/QuickCommandHistory.swift Sources/Natty/WorkspacePresentation.swift Tests/QuickCommandTests.swift
+	swiftc -parse-as-library -o /tmp/natty-quick-command-tests Sources/Natty/QuickCommand.swift Sources/Natty/LegacyDefaultsMigration.swift Sources/Natty/QuickCommandStore.swift Sources/Natty/WorkspacePresentation.swift Tests/QuickCommandTests.swift
 	/tmp/natty-quick-command-tests
 	python3 scripts/test-quick-command-bridge.py
 	python3 scripts/test-quick-command-startup.py
@@ -122,7 +122,6 @@ test: test-release-signing test-ssh-configuration test-command-transparency test
 	/tmp/natty-family-dialog-tests
 	swiftc -parse-as-library -o /tmp/natty-family-menu-test Sources/Natty/Theme.swift Sources/Natty/ApplicationIcon.swift Sources/Natty/FamilyMenu.swift Tests/FamilyMenuTests.swift
 	/tmp/natty-family-menu-test
-	bash scripts/test-preview-syntax.sh
 	swiftc -parse-as-library -o /tmp/natty-pinned-locations-test Sources/Natty/Files/PinnedLocations.swift Tests/PinnedLocationsTests.swift
 	/tmp/natty-pinned-locations-test
 	swiftc -o /tmp/natty-workspace-presentation-test Sources/Natty/WorkspacePresentation.swift Sources/Natty/PaneLayout.swift Sources/Natty/WorkspaceBoard.swift Tests/WorkspacePresentationTests.swift

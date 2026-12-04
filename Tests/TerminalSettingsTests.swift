@@ -7,8 +7,6 @@ enum TerminalSettingsTests {
         testLoadAndSave()
         testApplyGhosttyKeys()
         testRenderNonDefaults()
-        testCustomConfigParse()
-        testSnippetFit()
         testStoredFeatureList()
         print("ok")
     }
@@ -120,7 +118,6 @@ enum TerminalSettingsTests {
         settings.shellIntegration = .zsh
         settings.shellIntegrationFeatures = ["sudo", "path"]
         settings.bellFeatures = []
-        settings.customConfig = "cursor-color = #ff0000\n"
         settings.save(to: store)
         var expected = TerminalSettings.defaults
         expected.fontFamily = "Menlo"
@@ -130,8 +127,6 @@ enum TerminalSettingsTests {
         expected.clipboardPasteProtection = false
         let loaded = TerminalSettings.load(from: store)
         expect(loaded == expected, "hidden settings ignore old values; retained settings still load")
-        expect(!loaded.configEntries().contains { $0.key == "cursor-color" }, "old custom snippet is not rendered")
-        expect(store.string(forKey: TerminalSettings.customConfigKey) == settings.customConfig, "loading does not erase old preferences")
         expect(store.string(forKey: "terminal.shellIntegrationFeatures") == "sudo,path", "features stored in Ghostty order")
         expect(store.double(forKey: "appearance.terminalFontSize") == 16, "font size keeps its old key")
         store.removePersistentDomain(forName: suite)
@@ -224,75 +219,6 @@ enum TerminalSettingsTests {
         for line in expected {
             expect(lines.contains(line), "renders \(line)")
         }
-    }
-
-    static func testCustomConfigParse() {
-        let text = "cursor-style = bar\n# c\n\n  font-size = 30  \nbogus\n = 3\nkeybind = super+t=new_tab\nfont-feature=ss01\n"
-            + "keybind = cmd+c=copy_to_clipboard\nkeybind = clear\nkeybind =\nkeybind = super+shift+c=copy_to_clipboard\n"
-        let parsed = TerminalSettings.parseCustomConfig(text)
-        expect(parsed.entries == [
-            TerminalConfigEntry(key: "cursor-style", value: "bar"),
-            TerminalConfigEntry(key: "keybind", value: "super+t=new_tab"),
-            TerminalConfigEntry(key: "font-feature", value: "ss01"),
-            TerminalConfigEntry(key: "keybind", value: "super+shift+c=copy_to_clipboard"),
-        ], "entries: \(parsed.entries)")
-        expect(parsed.skippedLines == [
-            "font-size = 30",
-            "keybind = cmd+c=copy_to_clipboard",
-            "keybind = clear",
-            "keybind =",
-        ], "skipped: \(parsed.skippedLines)")
-        expect(TerminalSettings.keybindConflictsWithApp("unconsumed:super+c>x=text:a"), "sequence starting with ⌘C conflicts")
-        expect(!TerminalSettings.keybindConflictsWithApp("ctrl+c=text:a"), "⌃C does not conflict")
-        expect(parsed.invalidLines == ["bogus", "= 3"], "invalid: \(parsed.invalidLines)")
-        expect(TerminalSettings.parseCustomConfig("") == TerminalCustomConfigParse(), "empty snippet")
-        let colors = "theme = Dracula\nbackground = #000000\nforeground = #ffffff\npalette = 0=#000000\nbold-color = #fff000\ncursor-color = #ff0000\ncursor-text = #000000\nselection-background = #ff0000\nselection-foreground = #ffffff\nbackground-image = /tmp/image.png\nbackground-opacity = 0.5\nconfig-file = /tmp/colors\n"
-        let preset = TerminalSettings.parseCustomConfig(colors + "cursor-style = bar\n")
-        expect(preset.entries == [TerminalConfigEntry(key: "cursor-style", value: "bar")], "color overrides cannot bypass the preset")
-        expect(preset.skippedLines.count == 12, "every ignored override is reported")
-    }
-
-    /// A fake engine that refuses any configuration containing a key from `bad`.
-    static func testSnippetFit() {
-        let cursor = TerminalConfigEntry(key: "cursor-style", value: "bar")
-        let bogus = TerminalConfigEntry(key: "not-a-real-key", value: "1")
-        let font = TerminalConfigEntry(key: "font-feature", value: "ss01")
-        var calls: [[TerminalConfigEntry]] = []
-        var applied: [TerminalConfigEntry] = []
-        func engine(bad: Set<String>, baseFails: Bool = false) -> ([TerminalConfigEntry]) -> String? {
-            return { entries in
-                calls.append(entries)
-                if baseFails {
-                    return "base broken"
-                }
-                if let refused = entries.first(where: { bad.contains($0.key) }) {
-                    return "unknown field: \(refused.key)"
-                }
-                applied = entries
-                return nil
-            }
-        }
-
-        let clean = TerminalSnippetFit.fit([cursor, font], tryApply: engine(bad: []))
-        expect(clean == TerminalSnippetFit(accepted: [cursor, font]), "clean: \(clean)")
-        expect(calls.count == 1, "clean snippet is tried once, not line by line: \(calls.count)")
-
-        calls = []
-        let mixed = TerminalSnippetFit.fit([cursor, bogus, font], tryApply: engine(bad: ["not-a-real-key"]))
-        expect(mixed.accepted == [cursor, font], "mixed accepted: \(mixed.accepted)")
-        expect(mixed.rejected == [TerminalConfigRejection(line: "not-a-real-key = 1", issue: "unknown field: not-a-real-key")],
-               "mixed rejected: \(mixed.rejected)")
-        expect(mixed.baseIssue == nil, "mixed base ok")
-        expect(applied == [cursor, font], "last accepted call leaves settings + good lines applied: \(applied)")
-
-        let lastBad = TerminalSnippetFit.fit([cursor, bogus], tryApply: engine(bad: ["not-a-real-key"]))
-        expect(lastBad.accepted == [cursor] && applied == [cursor], "a rejected last line leaves the earlier ones applied")
-
-        let allBad = TerminalSnippetFit.fit([bogus], tryApply: engine(bad: ["not-a-real-key"]))
-        expect(allBad.accepted.isEmpty && allBad.rejected.count == 1 && applied.isEmpty, "only bad line: settings alone applied")
-
-        let base = TerminalSnippetFit.fit([cursor], tryApply: engine(bad: [], baseFails: true))
-        expect(base == TerminalSnippetFit(baseIssue: "base broken"), "settings refused: no line blamed: \(base)")
     }
 
     static func testStoredFeatureList() {
