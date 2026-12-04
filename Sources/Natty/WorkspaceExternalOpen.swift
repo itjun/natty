@@ -3,12 +3,12 @@ import AppKit
 /// 外部应用只接收本机路径；远程目录绝不冒充同名本机目录。
 @MainActor
 enum WorkspaceExternalOpen {
-    static func items(location: GitLocation, repositoryRoot: String?, repositoryURL: URL?) -> [FamilyMenuItem] {
+    static func items(host: String?, directory: String, repositoryRoot: String?, repositoryURL: URL?) -> [FamilyMenuItem] {
         var items: [FamilyMenuItem] = []
-        if location.host == nil {
-            let directory = URL(fileURLWithPath: location.directory, isDirectory: true)
+        if host == nil {
+            let folder = URL(fileURLWithPath: directory, isDirectory: true)
             items.append(FamilyMenuItem(title: String(localized: "Open in Finder"), image: WorkspaceExternalOpen.applicationIcon(at: URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app")), action: {
-                NSWorkspace.shared.open([directory], withApplicationAt: URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app"), configuration: .init()) { _, error in
+                NSWorkspace.shared.open([folder], withApplicationAt: URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app"), configuration: .init()) { _, error in
                     WorkspaceExternalOpen.show(error)
                 }
             }))
@@ -23,7 +23,7 @@ enum WorkspaceExternalOpen {
                                 ("Tower", "com.fournova.Tower3", true)]
             for (name, bundleID, isGitClient) in applications {
                 guard let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { continue }
-                let path = isGitClient ? repositoryRoot : location.directory
+                let path = isGitClient ? repositoryRoot : directory
                 items.append(FamilyMenuItem(title: name, image: WorkspaceExternalOpen.applicationIcon(at: app), enabled: path != nil, action: {
                     guard let path else { return }
                     if bundleID == "com.github.GitHubClient" {
@@ -41,7 +41,7 @@ enum WorkspaceExternalOpen {
                 panel.allowsMultipleSelection = false
                 panel.begin { response in
                     guard response == .OK, let app = panel.url else { return }
-                    WorkspaceExternalOpen.open(directory, with: app)
+                    WorkspaceExternalOpen.open(folder, with: app)
                 }
             }))
             items.append(.separator)
@@ -56,7 +56,7 @@ enum WorkspaceExternalOpen {
         }))
         items.append(FamilyMenuItem(title: String(localized: "Copy Path"), action: {
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(location.directory, forType: .string)
+            NSPasteboard.general.setString(directory, forType: .string)
         }))
         return items
     }
@@ -76,8 +76,13 @@ enum WorkspaceExternalOpen {
     }
 
     static func repositoryRoot(in directory: URL) async throws -> String {
-        try await WorkspaceGit.checked(["rev-parse", "--show-toplevel"],
-            at: GitLocation(host: nil, directory: directory.path)).trimmingCharacters(in: .newlines)
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.currentDirectoryURL = directory
+        process.arguments = ["rev-parse", "--show-toplevel"]
+        let result = try await ProcessRunner.run(process, outputLimit: 64 * 1024)
+        guard result.status == 0 else { throw ProcessRunner.failure(result) }
+        return String(decoding: result.stdout, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func open(_ directory: URL, with app: URL) {

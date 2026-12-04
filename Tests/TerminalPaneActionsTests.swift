@@ -249,7 +249,6 @@ enum TerminalPaneActionsTests {
         let order = model.sidebarOrder(in: window)
         defaults.set(420.0, forKey: SidebarLayout.widthKey)
         window.presentation.filesVisible = true
-        window.presentation.filesLayout = .sideBySide
         window.presentation.filesWidth = 612
         window.presentation.filesHeightRatio = 0.65
         window.section = .files

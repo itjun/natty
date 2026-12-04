@@ -120,7 +120,7 @@ struct QuickCommandSidebar: View {
 
     private func handleKey(_ press: KeyPress) -> KeyPress.Result {
         guard model.sharedCommandSidebar(for: tabID) != nil, window.selectedTabID == tabID,
-              window.section == .terminals, !window.presentation.fullFilesWorkspace,
+              window.section == .terminals, !window.presentation.filesVisible,
               window.quickCommandConfirmation == nil,
               press.modifiers.intersection([.command, .control, .option, .shift]).isEmpty else { return .ignored }
         switch press.key {

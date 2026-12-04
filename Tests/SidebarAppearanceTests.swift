@@ -22,7 +22,6 @@ import SwiftUI
         let state = model.mainWindow
         state.commandLibrarySplitRatio = 0.5
         state.presentation.sidebarCollapsed = false
-        state.presentation.toolSidebarOpen = true
         let host = NSHostingController(rootView: RootView(model: model, window: state))
         let window = NSWindow(contentViewController: host)
         window.styleMask = [.titled, .resizable, .fullSizeContentView]

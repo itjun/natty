@@ -22,7 +22,7 @@ extension AppModel {
         return window.presentation.sidebarCollapsed || (!window.sidebarRevealed &&
             WorkspaceChromeLayout.temporarilyCollapseSidebar(
                 totalWidth: width, sidebarWidth: savedWidth,
-                filesVisible: window.presentation.filesVisible, filesWorkspace: true))
+                filesVisible: window.presentation.filesVisible))
     }
 
     func toggleSidebar(in window: WindowState) {
@@ -30,7 +30,7 @@ extension AppModel {
         window.sidebarRevealed = reveal
         updatePresentation(in: window) { $0.sidebarCollapsed = !reveal }
         // Layout only: the selected session, PTY and terminal surface retain their identity.
-        if !window.presentation.fullFilesWorkspace, let tab = selectedTab(in: window) {
+        if !window.presentation.filesVisible, let tab = selectedTab(in: window) {
             SSHTerminalRegistry.focus(tab.sessionID)
         }
     }

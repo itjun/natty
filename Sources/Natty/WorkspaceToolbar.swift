@@ -54,7 +54,7 @@ struct WorkspaceToolbar: NSViewRepresentable {
             guard let window else { return }
             let tab = model.selectedTab(in: state)
             let title = state.section == .commands ? String(localized: "Command Library")
-                : state.presentation.fullFilesWorkspace ? String(localized: "Files")
+                : state.presentation.filesVisible ? String(localized: "Files")
                 : tab.map { model.sessionTitle($0) } ?? String(localized: "Natty")
             // 等当前布局完成后再更新标题。AppKit 会重置红绿灯，因此需要立即把它们对齐。
             if window.title != title { window.title = title }
@@ -114,71 +114,6 @@ private struct WorkspaceSidebarButtonStyle: ButtonStyle {
                         in: RoundedRectangle(cornerRadius: Theme.Radius.control))
             .onHover { isHovered = $0 }
             .clickableCursor()
-    }
-}
-
-/// 文件和改动预览共用通栏标题及阅读操作。
-struct WorkspacePreviewToolbar: View {
-    @ObservedObject var model: AppModel
-    @ObservedObject var state: WindowState
-    var body: some View {
-        HStack(spacing: 8) {
-            if let request = state.toolGitPreview {
-                FileTypeIcon(name: (request.change.path as NSString).lastPathComponent)
-                Text(verbatim: (request.change.path as NSString).lastPathComponent)
-                    .lineLimit(1).truncationMode(.middle).help(request.change.path)
-                if let stats = request.change.lineStats { GitLineStatsLabel(stats: stats).fixedSize() }
-            } else if let column = state.toolPreviewColumn {
-                WorkspacePreviewFileTitle(column: column)
-            }
-            Spacer(minLength: 4)
-            if let column = state.toolPreviewColumn, state.toolGitPreview == nil {
-                FilePreviewEditButton(column: column)
-            }
-            Button {
-                NSApp.keyWindow?.makeFirstResponder(nil)
-                state.isToolPreviewExpanded.toggle()
-            } label: {
-                Image(systemName: state.isToolPreviewExpanded
-                    ? "arrow.down.left.and.arrow.up.right" : "arrow.up.right.and.arrow.down.left")
-                    .font(Theme.Toolbar.iconFont)
-                    .frame(width: Theme.Toolbar.height, height: Theme.Toolbar.height).contentShape(Rectangle())
-            }
-            .help(state.isToolPreviewExpanded ? String(localized: "Collapse Reading") : String(localized: "Expand Reading"))
-            .accessibilityLabel(state.isToolPreviewExpanded ? String(localized: "Collapse Reading") : String(localized: "Expand Reading"))
-            .accessibilityIdentifier("workspace.preview.expand")
-            Button { state.toolPreviewFindRequest += 1 } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(Theme.Toolbar.iconFont)
-                    .frame(width: Theme.Toolbar.height, height: Theme.Toolbar.height).contentShape(Rectangle())
-            }
-            .help(String(localized: "Find in Preview") + " (" + AppShortcuts.display(for: .find) + ")").accessibilityLabel(Text("Find in Preview"))
-            .accessibilityIdentifier("workspace.preview.find")
-            Button {
-                state.closeToolPreview()
-
-            } label: {
-                Image(systemName: "xmark")
-                    .font(Theme.Toolbar.iconFont)
-                    .frame(width: Theme.Toolbar.height, height: Theme.Toolbar.height).contentShape(Rectangle())
-            }
-            .help("Close Preview").accessibilityLabel(Text("Close Preview"))
-            .accessibilityIdentifier("workspace.preview.close")
-        }
-        .font(Theme.Font.paneTitle)
-        .padding(.horizontal, 8)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("workspace.preview.toolbar")
-    }
-}
-
-private struct WorkspacePreviewFileTitle: View {
-    @ObservedObject var column: FileColumn
-    var body: some View {
-        if let preview = column.preview {
-            FileTypeIcon(name: preview.entry.name)
-            Text(verbatim: preview.entry.name).lineLimit(1).truncationMode(.middle).help(preview.entry.path)
-        }
     }
 }
 

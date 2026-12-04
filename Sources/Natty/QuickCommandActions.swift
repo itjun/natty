@@ -8,7 +8,7 @@ extension AppModel {
 
     func commandForDrop(_ id: UUID, on tabID: UUID, in window: WindowState) -> QuickCommand? {
         guard window.quickCommandConfirmation == nil, !commandExecution(for: tabID).isSubmitting,
-              window.section == .terminals, !window.presentation.fullFilesWorkspace,
+              window.section == .terminals, !window.presentation.filesVisible,
               let root = displayRoot(in: window), PaneLayout.contains(tabID, in: root),
               let tab = tabs.first(where: { $0.id == tabID && $0.hasTerminal }),
               let item = QuickCommandStore.shared.commands.first(where: { $0.id == id }),

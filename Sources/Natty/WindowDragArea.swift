@@ -66,3 +66,13 @@ final class WindowDragAreaView: NSView {
         }
     }
 }
+
+extension NSView {
+    /// Titlebar views freeze the window while hovered; a press in progress keeps it frozen.
+    func restoreWindowMovabilityIfPointerOutside(locked: Bool) {
+        guard !locked, let window else { return }
+        if !bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) {
+            window.isMovable = true
+        }
+    }
+}

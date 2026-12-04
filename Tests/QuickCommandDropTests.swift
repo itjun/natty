@@ -182,7 +182,6 @@ import ObjectiveC
         precondition(!terminal.dropQuickCommand(item.id))
         try store.save(item)
         window.presentation.filesVisible = true
-        window.presentation.filesExpanded = true
         precondition(!terminal.dropQuickCommand(item.id), "Hidden terminals must reject drops")
         window.presentation.filesVisible = false
         try store.remove(item.id)

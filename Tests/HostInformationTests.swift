@@ -96,7 +96,6 @@ enum HostInformationTests {
         }
 
         model.selectOnly(local.id, in: state, focusTerminal: false)
-        state.presentation.toolSidebarOpen = false
         let dialog = try await open(remote)
         try await until("resolved host") {
             elements(dialog.contentView!).contains { value($0, "accessibilityValue") as? String == "192.0.2.10" || value($0, "accessibilityLabel") as? String == "192.0.2.10" }
@@ -110,7 +109,7 @@ enum HostInformationTests {
         for expected in [String(localized: "Host Information"), "fixture-host", "192.0.2.10", "fixture-user", "2222", "/srv/fixture"] {
             precondition(values.contains(expected), "dialog must show the clicked remote host field: \(expected); actual: \(values)")
         }
-        precondition(state.selectedTabID == local.id && !state.presentation.toolSidebarOpen, "opening information must not switch panes or require the sidebar")
+        precondition(state.selectedTabID == local.id, "opening information must not switch panes")
         for (field, expected) in [
             ("name", "fixture-host"), ("address", "192.0.2.10"), ("user", "fixture-user"),
             ("port", "2222"), ("directory", "/srv/fixture"), ("sshCommand", "ssh -- 'fixture-host'")

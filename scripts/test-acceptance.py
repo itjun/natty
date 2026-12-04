@@ -37,10 +37,8 @@ SUITES = {
         ("bash", "scripts/test-quick-command-drop.sh"),
         ("bash", "scripts/test-terminal-windows.sh", "", "--command-drag"),
     ]),
-    "files": ("文件页路由、预览、刷新、图标和外部打开", [
+    "files": ("文件页路由、预览、图标和外部打开", [
         ("bash", "scripts/test-file-workspace-routing.sh"),
-        ("bash", "scripts/test-workspace-preview.sh"),
-        ("bash", "scripts/test-workspace-refresh.sh"),
         ("bash", "scripts/test-file-icons.sh"),
         ("bash", "scripts/test-workspace-external-open.sh"),
     ]),

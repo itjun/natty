@@ -11,7 +11,6 @@ enum PreviewFind {
         func preview(_ view: NSView) -> NSTextView? {
             guard !view.isHiddenOrHasHiddenAncestor else { return nil }
             if let code = view as? PreviewTextView { return code }
-            if let code = view as? GitDiffTextView { return code }
             return nil
         }
         var ancestor = window.firstResponder as? NSView
@@ -108,7 +107,7 @@ final class FocusedTerminal: ObservableObject {
 
     func receivesInput(_ tab: TerminalTab, in window: WindowState) -> Bool {
         inputSessionID == tab.sessionID && window.selectedTabID == tab.id
-            && window.section == .terminals && !window.presentation.fullFilesWorkspace
+            && window.section == .terminals && !window.presentation.filesVisible
             && tab.hasTerminal && !tab.reconnecting && !tab.showsDisconnected
     }
 
@@ -211,7 +210,7 @@ struct TerminalWorkspaceMenu: View {
     @ObservedObject var window: WindowState
 
     private var tab: TerminalTab? { model.selectedTab(in: window) }
-    private var available: Bool { NSApp.keyWindow?.identifier != SettingsWindowController.windowID && !window.presentation.fullFilesWorkspace && tab?.hasTerminal == true }
+    private var available: Bool { NSApp.keyWindow?.identifier != SettingsWindowController.windowID && !window.presentation.filesVisible && tab?.hasTerminal == true }
 
     var body: some View {
         Button("Open Files") {

@@ -83,20 +83,19 @@ private struct EmbeddedSettingsFixture: View {
     }
 }
 
-private final class DockGeometryProbe: ObservableObject {
+private final class FilesPageGeometryProbe: ObservableObject {
     @Published var presentation = WorkspacePresentation()
     let terminal = Probe()
     let geometry = CanvasGeometryProbe()
 }
 
-/// Exercise the same native split, toolbar and dock hierarchy at the smallest supported size.
-private struct EmbeddedDockFixture: View {
-    @ObservedObject var probe: DockGeometryProbe
+/// Exercise the same native split, toolbar and Files page hierarchy at the smallest supported size.
+private struct EmbeddedFilesPageFixture: View {
+    @ObservedObject var probe: FilesPageGeometryProbe
     var body: some View {
         GeometryReader { outer in
             NativeSidebarSplit(collapsed: WorkspaceChromeLayout.temporarilyCollapseSidebar(
-                totalWidth: outer.size.width, sidebarWidth: 310, filesVisible: probe.presentation.filesVisible,
-                filesWorkspace: true),
+                totalWidth: outer.size.width, sidebarWidth: 310, filesVisible: probe.presentation.filesVisible),
                 width: 310, minimumWidth: 200, maximumWidth: 420, defaultWidth: 260) {
                 HeaderProbe(probe: probe.geometry, index: 0)
                     .ignoresSafeArea(edges: .top)
@@ -104,9 +103,7 @@ private struct EmbeddedDockFixture: View {
                 VStack(spacing: 0) {
                     HeaderProbe(probe: probe.geometry, index: 1)
                         .frame(height: WorkspaceChromeLayout.toolbarHeight)
-                    WorkspaceContentSplit(presentation: probe.presentation, onRatioChange: { ratio in
-                        probe.presentation.filesHeightRatio = ratio
-                    }) {
+                    WorkspaceContentSplit(presentation: probe.presentation) {
                         InputProbe(probe: probe.terminal, output: "live terminal")
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .background(HeaderProbe(probe: probe.geometry, index: 4))
@@ -223,7 +220,7 @@ struct NativeSidebarSplitTests {
         verifyHiddenDivider()
         verifyEmbeddedCanvasGeometry()
         verifySettingsTitlebarGeometry()
-        verifyDockGeometry()
+        verifyFilesPageGeometry()
     }
 
     @MainActor private static func verifyHiddenDivider() {
@@ -284,57 +281,48 @@ struct NativeSidebarSplitTests {
         print("ok: hidden divider draws no pixels in light/dark, resizes, collapses, restores classic and preserves terminal focus")
     }
 
-    @MainActor private static func verifyDockGeometry() {
-        let probe = DockGeometryProbe()
-        let host = NSHostingController(rootView: EmbeddedDockFixture(probe: probe))
+    @MainActor private static func verifyFilesPageGeometry() {
+        let probe = FilesPageGeometryProbe()
+        let host = NSHostingController(rootView: EmbeddedFilesPageFixture(probe: probe))
         let window = NSWindow(contentViewController: host)
         window.styleMask = [.titled, .resizable, .fullSizeContentView]
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         for width: CGFloat in [880, 1100, 880] {
             window.setContentSize(NSSize(width: width, height: 520))
-            for workspaceMode in [false, true] {
-                probe.presentation.filesLayout = workspaceMode ? .sideBySide : .belowTerminal
             for visible in [false, true, false] {
                 probe.presentation.filesVisible = visible
-                for ratio in [0.25, 0.60, 0.75] {
-                    probe.presentation.filesHeightRatio = ratio
-                    window.contentView?.layoutSubtreeIfNeeded()
-                    RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
-                    let content = window.contentView!
-                    let terminal = probe.terminal.field!
-                    let terminalRect = terminal.convert(terminal.bounds, to: content)
-                    let terminalArea = probe.geometry.headers[4]!
-                    let terminalAreaRect = terminalArea.convert(terminalArea.bounds, to: content)
-                    precondition(probe.terminal.created == 1, "dock toggling and resizing cannot recreate a terminal")
-                    precondition(terminal.window === window)
-                    let toolbar = probe.geometry.headers[1]!
-                    let toolbarRect = toolbar.convert(toolbar.bounds, to: content)
-                    let expectedCollapse = visible && width < 915
-                    precondition(abs(toolbarRect.minX - (expectedCollapse ? 0 : 311)) < 2,
-                                 "native geometry must collapse and restore the saved sidebar width")
-                    precondition(terminalRect.width >= 400, "native terminal minimum survives the open dock")
-                    precondition(terminalAreaRect.height >= WorkspaceChromeLayout.minimumTerminalHeight)
-                    precondition(terminalRect.maxY <= content.bounds.maxY + 1)
-                    if visible {
-                        let files = probe.geometry.headers[2]!
-                        let fileRect = files.convert(files.bounds, to: content)
-                        precondition(fileRect.width >= 300)
-                        let remote = probe.geometry.headers[3]!
-                        let remoteRect = remote.convert(remote.bounds, to: content)
-                        precondition(remoteRect.width >= 300, "both transfer ends stay visible and usable")
-                        precondition(abs(remoteRect.maxX - content.bounds.maxX) < 1)
-                        if !workspaceMode {
-                            precondition(fileRect.minY >= terminalAreaRect.maxY + 4,
-                                         "the shared production dock must appear below the terminal, not replace it")
-                            precondition(fileRect.height >= WorkspaceChromeLayout.minimumFilesHeight)
-                        }
-                    }
+                window.contentView?.layoutSubtreeIfNeeded()
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.08))
+                let content = window.contentView!
+                let terminal = probe.terminal.field!
+                let terminalRect = terminal.convert(terminal.bounds, to: content)
+                let terminalArea = probe.geometry.headers[4]!
+                let terminalAreaRect = terminalArea.convert(terminalArea.bounds, to: content)
+                precondition(probe.terminal.created == 1, "opening and closing Files cannot recreate a terminal")
+                precondition(terminal.window === window)
+                let toolbar = probe.geometry.headers[1]!
+                let toolbarRect = toolbar.convert(toolbar.bounds, to: content)
+                let expectedCollapse = visible && width < 915
+                precondition(abs(toolbarRect.minX - (expectedCollapse ? 0 : 311)) < 2,
+                             "native geometry must collapse and restore the saved sidebar width")
+                precondition(terminalRect.width >= 400, "the hidden terminal keeps its full size under Files")
+                precondition(terminalRect.maxY <= content.bounds.maxY + 1)
+                if visible {
+                    let files = probe.geometry.headers[2]!
+                    let fileRect = files.convert(files.bounds, to: content)
+                    precondition(fileRect.width >= 300)
+                    let remote = probe.geometry.headers[3]!
+                    let remoteRect = remote.convert(remote.bounds, to: content)
+                    precondition(remoteRect.width >= 300, "both transfer ends stay visible and usable")
+                    precondition(abs(remoteRect.maxX - content.bounds.maxX) < 1)
+                    precondition(abs(fileRect.minY - terminalAreaRect.minY) < 1
+                                    && abs(fileRect.height - terminalAreaRect.height) < 1,
+                                 "the Files page covers the whole terminal area")
                 }
             }
-            }
         }
-        print("ok: production bottom dock at 880x520 preserves terminal identity, both file panes and sidebar restoration")
+        print("ok: production Files page at 880x520 preserves terminal identity, both file panes and sidebar restoration")
         window.close()
     }
 

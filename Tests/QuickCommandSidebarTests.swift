@@ -144,7 +144,6 @@ import ObjectiveC
         native.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         try await eventually { element("quickCommand." + item.id.uuidString, in: native) != nil }
-        try require(element("quickCommands.toolbox.search", in: native) == nil)
         try require(!descendants(try unwrap(native.contentView)).contains { $0 is NSSearchField }, "快捷命令栏没有搜索")
         for id in ["quickCommands.new", "quickCommands.actions", "quickCommands.edit." + item.id.uuidString] {
             try require(element(id, in: native) == nil, "快捷命令栏不提供维护入口")
@@ -267,12 +266,10 @@ import ObjectiveC
         let keyboardExecution = model.commandExecution(for: original.id)
         try key(36, repeatKey: true)
         try require(!keyboardExecution.isSubmitting, "长按回车不执行")
-        try key(36)
-        try require(!keyboardExecution.isSubmitting, "选中侧栏命令后回车也不执行")
         try key(76)
         try require(!keyboardExecution.isSubmitting, "侧栏小键盘回车不执行")
         try key(36)
-        try require(!keyboardExecution.isSubmitting && keyboardExecution.error == nil, "连续回车不发起侧栏命令")
+        try require(!keyboardExecution.isSubmitting && keyboardExecution.error == nil, "选中侧栏命令后回车不发起执行")
         try key(53)
         try require(model.commandSidebars[original.id]?.isExpanded == false, "Esc 收起当前终端的命令栏")
         model.commandSidebars[original.id]?.isExpanded = true
@@ -397,7 +394,6 @@ import ObjectiveC
         native.setContentSize(NSSize(width: 260, height: 700))
         mount()
         try await eventually { element("quickCommands.code." + item.id.uuidString, in: native) != nil }
-        try require(element("quickCommands.edit." + item.id.uuidString, in: native) == nil)
         try require(press(try requiredElement("quickCommands.copy." + item.id.uuidString, in: native)))
         try require(pasteboard.string(forType: .string) == editedCommand, "命令管理保存后使用栏拷贝完整多行原文")
         let reviewedContext = model.commandContext(in: state, targetTabID: original.id)

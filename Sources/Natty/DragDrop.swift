@@ -468,7 +468,7 @@ final class CanvasDropRelay: ObservableObject {
     private func overCanvas(_ windowPoint: NSPoint) -> Bool {
         let fullFiles = MainActor.assumeIsolated {
             guard let window = windowBox else { return false }
-            return window.presentation.filesVisible && window.presentation.filesWorkspace
+            return window.presentation.filesVisible
         }
         guard !fullFiles else { return false }
         guard let catcher else { return false }
@@ -956,14 +956,6 @@ final class TabDragHandleView: NSView {
         window?.isMovable = false
     }
 
-    private func restoreWindowMovementIfPointerLeft() {
-        guard !pressLocksWindow, let window else { return }
-        let local = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-        if !bounds.contains(local) {
-            window.isMovable = true
-        }
-    }
-
     override func mouseMoved(with event: NSEvent) {
         guard freezesWindow, !pressLocksWindow else { return }
         freezeWindowMovement()
@@ -985,11 +977,11 @@ final class TabDragHandleView: NSView {
         if !freezesWindow {
             NSCursor.arrow.set()
             onHover(false)
-            restoreWindowMovementIfPointerLeft()
+            restoreWindowMovabilityIfPointerOutside(locked: pressLocksWindow)
             return
         }
         NSCursor.arrow.set()
-        restoreWindowMovementIfPointerLeft()
+        restoreWindowMovabilityIfPointerOutside(locked: pressLocksWindow)
         DispatchQueue.main.async { [weak self] in
             guard let self, let window = self.window else { return }
             let local = self.convert(window.mouseLocationOutsideOfEventStream, from: nil)
@@ -999,7 +991,7 @@ final class TabDragHandleView: NSView {
                 }
                 NSCursor.openHand.set()
             } else {
-                self.restoreWindowMovementIfPointerLeft()
+                self.restoreWindowMovabilityIfPointerOutside(locked: self.pressLocksWindow)
             }
         }
     }
@@ -1089,12 +1081,12 @@ final class TabDragHandleView: NSView {
         // Match native context menus: open on press, and do not reopen on release.
         if let onActivate {
             onActivate(self)
-            restoreWindowMovementIfPointerLeft()
+            restoreWindowMovabilityIfPointerOutside(locked: pressLocksWindow)
             return
         }
         if let onSecondaryClick {
             onSecondaryClick()
-            restoreWindowMovementIfPointerLeft()
+            restoreWindowMovabilityIfPointerOutside(locked: pressLocksWindow)
         }
     }
 
@@ -1104,7 +1096,7 @@ final class TabDragHandleView: NSView {
             let actions = prepareContextMenu()
             contextMenuActions = actions
             FamilyMenuPresenter.shared.show(sidebarMenu(for: actions), with: event, for: self)
-            restoreWindowMovementIfPointerLeft()
+            restoreWindowMovabilityIfPointerOutside(locked: pressLocksWindow)
             return
         }
         guard onClose != nil else {

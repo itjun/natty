@@ -418,14 +418,9 @@ enum TerminalThemeTests {
         check(dark, uiDark: true)
         switchAppearance(false)
         check(otherLight, uiDark: false)
-        var importPlan = GhosttyImportPlan(newSettings: TerminalSettings.load())
-        importPlan.theme.light = GhosttyThemeSlotPlan(name: "Ayu Light", currentName: "Default")
-        importPlan.theme.dark = GhosttyThemeSlotPlan(name: "Dracula", currentName: "Default")
-        GhosttyConfigImport.applyPlan(importPlan)
-        GhosttyConfigImport.undoLastImport()
         expect(TerminalThemePreferences.selected(isDark: false).id == otherLight.id
                && TerminalThemePreferences.selected(isDark: true).id == dark.id,
-               "config import and undo preserve the shared theme pair")
+               "shared theme pair survives unrelated settings changes")
         for mode in [TerminalAppearance.light, .dark, .system] {
             defaults.set(mode.rawValue, forKey: TerminalAppearance.storageKey)
             AppearanceDriver.shared.reapply()

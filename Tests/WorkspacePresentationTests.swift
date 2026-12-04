@@ -11,37 +11,13 @@ struct WorkspacePresentationTests {
         precondition(WorkspacePreviewLayout.visibleWidth(available: 1600, isOpen: true, preferred: 1100) == 1100,
                      "wide diff can grow past the old fixed cap")
         let fresh = WorkspacePresentation.restored(nil, legacyFiles: false)
-        precondition(fresh.toolSidebarWidth == WorkspaceChromeLayout.defaultSidebarWidth)
-        precondition(ToolSidebarLayout.visibleWidth(detailWidth: 1000, open: true, filesMode: false,
-            preferred: fresh.toolSidebarWidth) == WorkspaceChromeLayout.defaultSidebarWidth)
-        for surroundingWidth: CGFloat in [7, 15] {
-            let visibleWidth = ToolSidebarLayout.visibleWidth(detailWidth: 1000, open: true, filesMode: false,
-                preferred: fresh.toolSidebarWidth, surroundingWidth: surroundingWidth)
-            precondition(visibleWidth + surroundingWidth == WorkspaceChromeLayout.defaultSidebarWidth,
-                         "sidebar width includes surrounding chrome in opaque and transparent modes")
-        }
-        let oldDefaultSidebar = try JSONDecoder().decode(WorkspacePresentation.self,
-            from: Data(#"{"presentationVersion":6,"toolSidebarWidth":350}"#.utf8))
-        precondition(oldDefaultSidebar.toolSidebarWidth == WorkspaceChromeLayout.defaultSidebarWidth)
-        let customSidebar = try JSONDecoder().decode(WorkspacePresentation.self,
-            from: Data(#"{"presentationVersion":7,"toolSidebarWidth":350}"#.utf8))
-        precondition(customSidebar.toolSidebarWidth == 350, "new custom widths survive restoration")
-        precondition(ToolSidebarLayout.storedWidth(.nan) == WorkspaceChromeLayout.defaultSidebarWidth)
-        precondition(ToolSidebarLayout.visibleWidth(detailWidth: 601, open: true, filesMode: false,
-            preferred: 260) == 200)
-        precondition(ToolSidebarLayout.visibleWidth(detailWidth: 600, open: true, filesMode: false,
-            preferred: 260) == 0)
         precondition(!fresh.filesVisible && fresh.filesWidth == 360)
-        precondition(fresh.sidebarCollapsed && fresh.filesWorkspace,
-                     "new windows start with a hidden sidebar and a full file workspace")
+        precondition(fresh.sidebarCollapsed, "new windows start with a hidden sidebar")
         let legacy = WorkspacePresentation.restored(nil, legacyFiles: true)
-        precondition(legacy.filesVisible && legacy.filesWorkspace && !legacy.filesExpanded,
-                     "legacy Files becomes a full file workspace")
+        precondition(legacy.filesVisible, "legacy Files opens the Files page")
         var saved = fresh
         saved.sidebarCollapsed = true
         saved.filesVisible = true
-        saved.filesExpanded = true
-        saved.filesLayout = .sideBySide
         saved.filesWidth = 512
         saved.filesHeightRatio = 0.7
         saved.commandPreviewHeight = 496
@@ -67,18 +43,11 @@ struct WorkspacePresentationTests {
         precondition(WorkspaceChromeLayout.storedFilesHeightRatio(.infinity) == 0.6)
         precondition(WorkspaceChromeLayout.storedFilesHeightRatio(-10) == 0.25)
         precondition(WorkspaceChromeLayout.storedFilesHeightRatio(10) == 0.75)
-        for height: CGFloat in [420, 472, 720, 900] {
-            for ratio in [0.25, 0.6, 0.75] {
-                let filesHeight = WorkspaceChromeLayout.filesHeight(in: height, ratio: ratio)
-                precondition(filesHeight >= WorkspaceChromeLayout.minimumFilesHeight)
-                precondition(height - filesHeight - WorkspaceChromeLayout.dividerWidth >= WorkspaceChromeLayout.minimumTerminalHeight)
-            }
-        }
 
         let previousDock = Data(#"{"filesVisible":true,"filesExpanded":false,"filesWidth":360,"sidebarCollapsed":false,"collapsedWorkspaces":[]}"#.utf8)
         let migratedDock = try JSONDecoder().decode(WorkspacePresentation.self, from: previousDock)
-        precondition(migratedDock.filesVisible && migratedDock.filesWorkspace && !migratedDock.sidebarCollapsed,
-                     "previous narrow-dock snapshots restore into the full file workspace")
+        precondition(migratedDock.filesVisible && !migratedDock.sidebarCollapsed,
+                     "previous narrow-dock snapshots restore into the Files page")
         precondition(migratedDock.filesWidth == 360)
         let collapsedGroup = UUID()
         let previousWorkspace = try JSONSerialization.data(withJSONObject: [
@@ -91,22 +60,31 @@ struct WorkspacePresentationTests {
             "collapsedWorkspaces": [collapsedGroup.uuidString]
         ])
         let migratedWorkspace = try JSONDecoder().decode(WorkspacePresentation.self, from: previousWorkspace)
-        precondition(migratedWorkspace.filesVisible && migratedWorkspace.filesWorkspace
-                        && !migratedWorkspace.filesExpanded && !migratedWorkspace.sidebarCollapsed)
+        precondition(migratedWorkspace.filesVisible && !migratedWorkspace.sidebarCollapsed)
         precondition(migratedWorkspace.filesWidth == 612
                         && migratedWorkspace.collapsedWorkspaces == [collapsedGroup],
                      "the version-two chrome migration keeps saved widths and workspace identities")
+        let obsoleteKeys = ["filesWorkspace", "filesLayout", "filesExpanded", "toolSidebarOpen", "toolSidebarWidth"]
         let migratedJSON = try JSONSerialization.jsonObject(with: JSONEncoder().encode(migratedWorkspace)) as! [String: Any]
-        precondition(migratedJSON["presentationVersion"] as? Int == 7)
-        precondition(migratedJSON["filesWorkspace"] == nil)
-        precondition(migratedJSON["filesLayout"] as? String == "sideBySide")
+        precondition(migratedJSON["presentationVersion"] as? Int == 8)
+        precondition(obsoleteKeys.allSatisfy { migratedJSON[$0] == nil }, "obsolete layout keys are not written")
         let minimalSnapshot = try JSONDecoder().decode(WorkspacePresentation.self, from: Data("{}".utf8))
         precondition(minimalSnapshot == fresh, "snapshots missing new fields use safe defaults")
+        let previousSeven = try JSONDecoder().decode(WorkspacePresentation.self, from: Data(#"""
+            {"presentationVersion":7,"filesVisible":true,"filesLayout":"belowTerminal","filesExpanded":true,
+             "filesWidth":480,"filesHeightRatio":0.7,"sidebarCollapsed":false,
+             "toolSidebarOpen":true,"toolSidebarWidth":410,"commandPreviewExpanded":true,"commandPreviewHeight":400}
+            """#.utf8))
+        precondition(previousSeven.filesVisible && previousSeven.filesWidth == 480 && previousSeven.filesHeightRatio == 0.7
+                        && !previousSeven.sidebarCollapsed
+                        && previousSeven.commandPreviewExpanded && previousSeven.commandPreviewHeight == 400,
+                     "version-seven snapshots with obsolete layout keys keep every live preference")
+        let resavedSeven = try JSONSerialization.jsonObject(with: JSONEncoder().encode(previousSeven)) as! [String: Any]
+        precondition(resavedSeven["presentationVersion"] as? Int == 8
+                        && obsoleteKeys.allSatisfy { resavedSeven[$0] == nil })
         let previousPreview = try JSONDecoder().decode(WorkspacePresentation.self,
             from: Data(#"{"presentationVersion":5,"toolSidebarOpen":true,"toolSidebarWidth":410}"#.utf8))
         precondition(!previousPreview.commandPreviewExpanded && previousPreview.commandPreviewHeight == 320)
-        precondition(previousPreview.toolSidebarOpen && previousPreview.toolSidebarWidth == 410,
-                     "adding preview preferences must preserve the existing sidebar")
         for (stored, expected) in [(-200.0, 160.0), (496, 496), (9000, 1200)] {
             let payload = Data("{\"presentationVersion\":6,\"commandPreviewHeight\":\(stored),\"commandPreviewExpanded\":false}".utf8)
             let state = try JSONDecoder().decode(WorkspacePresentation.self, from: payload)
@@ -135,47 +113,29 @@ struct WorkspacePresentationTests {
         _ = CommandPreviewLayout.visibleHeight(available: 250, expanded: true, preferred: saved.commandPreviewHeight)
         _ = CommandPreviewLayout.visibleHeight(available: 900, expanded: false, preferred: saved.commandPreviewHeight)
         precondition(CommandPreviewLayout.visibleHeight(available: 900, expanded: true, preferred: saved.commandPreviewHeight) == 496)
-        var alongside = migratedDock
-        alongside.filesLayout = .belowTerminal
-        alongside.sidebarCollapsed = true
-        let alongsideSaved = try JSONEncoder().encode(alongside)
-        let alongsideRestored = try JSONDecoder().decode(WorkspacePresentation.self, from: alongsideSaved)
-        precondition(alongsideRestored == alongside)
-        precondition(alongsideRestored.sidebarCollapsed,
+        var reopened = migratedDock
+        reopened.sidebarCollapsed = true
+        let reopenedSaved = try JSONEncoder().encode(reopened)
+        let reopenedRestored = try JSONDecoder().decode(WorkspacePresentation.self, from: reopenedSaved)
+        precondition(reopenedRestored == reopened)
+        precondition(reopenedRestored.sidebarCollapsed,
                      "an explicit sidebar choice survives after the one-time migration")
         let previousBottom = Data(#"{"presentationVersion":2,"filesVisible":true,"filesWorkspace":false,"filesHeightRatio":0.65,"sidebarCollapsed":true}"#.utf8)
         let restoredBottom = try JSONDecoder().decode(WorkspacePresentation.self, from: previousBottom)
-        precondition(restoredBottom.filesLayout == .sideBySide && restoredBottom.fullFilesWorkspace)
+        precondition(restoredBottom.filesVisible)
         precondition(restoredBottom.sidebarCollapsed && restoredBottom.filesHeightRatio == 0.65,
                      "old bottom layout becomes independent Files while preserving user sizing")
-        for layout in FileWorkspaceLayout.allCases {
-            for visible in [false, true] {
-                var state = fresh
-                state.filesLayout = layout
-                state.filesVisible = visible
-                precondition(!(state.fullFilesWorkspace && state.filesDockVisible),
-                             "file layouts must never appear simultaneously")
-                precondition((state.fullFilesWorkspace || state.filesDockVisible) == visible)
-            }
-        }
         precondition(!WorkspaceChromeLayout.temporarilyCollapseSidebar(totalWidth: 880, sidebarWidth: 260,
-                        filesVisible: true, filesWorkspace: true))
+                        filesVisible: true))
         precondition(WorkspaceChromeLayout.temporarilyCollapseSidebar(totalWidth: 880, sidebarWidth: 420,
-                        filesVisible: true, filesWorkspace: true))
+                        filesVisible: true))
 
         for total: CGFloat in [880, 960, 1100, 1440, 1800] {
             for sidebar: CGFloat in [200, 260, 420] {
                 let collapse = WorkspaceChromeLayout.temporarilyCollapseSidebar(
                     totalWidth: total, sidebarWidth: sidebar, filesVisible: true)
-                let detail = total - (collapse ? 0 : sidebar)
-                for expanded in [false, true] {
-                    for preferred: Double in [300, 360, 900, 1600] {
-                        let files = WorkspaceChromeLayout.filesWidth(in: detail, preferred: preferred, expanded: expanded)
-                        precondition(files >= 300, "file browser must remain usable")
-                        precondition(detail - files - WorkspaceChromeLayout.dividerWidth >= 400,
-                                     "terminal minimum is preserved, even at the smallest window")
-                    }
-                }
+                precondition(total - (collapse ? 0 : sidebar) >= WorkspaceChromeLayout.minimumFilesWidth * 2,
+                             "both file panes stay usable, even at the smallest window")
                 precondition(!WorkspaceChromeLayout.temporarilyCollapseSidebar(
                     totalWidth: total, sidebarWidth: sidebar, filesVisible: false),
                              "closing files restores the user's sidebar preference")

@@ -67,9 +67,7 @@ struct QuickCommandTests {
         do { try broken.save(item); fatalError("corrupt library overwritten") } catch {}
         let preserved = try Data(contentsOf: store.url)
         assert(String(data: preserved, encoding: .utf8) == "bad")
-        var presentation = WorkspacePresentation()
-        assert(!presentation.toolSidebarOpen && presentation.toolSidebarWidth == WorkspaceChromeLayout.defaultSidebarWidth)
-        presentation.toolSidebarOpen = true; presentation.toolSidebarWidth = 410
+        let presentation = WorkspacePresentation()
         let restored = try JSONDecoder().decode(WorkspacePresentation.self, from: JSONEncoder().encode(presentation))
         assert(restored == presentation)
         for removedTab in ["files", "info"] {
@@ -80,11 +78,6 @@ struct QuickCommandTests {
             let saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(migrated)) as! [String: Any]
             assert(saved["toolSidebarTab"] == nil, "obsolete tab selection is no longer persisted")
         }
-        let old = try JSONDecoder().decode(WorkspacePresentation.self, from: Data("{\"presentationVersion\":4}".utf8))
-        assert(!old.toolSidebarOpen)
-        assert(ToolSidebarLayout.visibleWidth(detailWidth: 650, open: true, filesMode: false, preferred: 350) == 249)
-        assert(ToolSidebarLayout.visibleWidth(detailWidth: 750, open: true, filesMode: false, preferred: 350) == 349)
-        assert(ToolSidebarLayout.visibleWidth(detailWidth: 900, open: true, filesMode: true, preferred: 350) == 0)
         let scriptItem = QuickCommand(alias: "Script", command: "printf '%s\\n' '你好'; exit 7", scope: .local)
         let request = try QuickCommandRunRequest(item: scriptItem, context: local, directory: "/work/project")
         assert(request.currentShellCommand == scriptItem.command)

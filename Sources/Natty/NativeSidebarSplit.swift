@@ -2,75 +2,28 @@ import AppKit
 import SwiftUI
 
 /// The production terminal/file hierarchy is also exercised by native geometry tests. The
-/// terminal stays at the same structural position while files expand, collapse and resize.
+/// terminal stays at the same structural position while the Files page covers it.
 struct WorkspaceContentSplit<Terminal: View, Files: View>: View {
     var presentation: WorkspacePresentation
-    var onRatioChange: (Double) -> Void
     @ViewBuilder var terminal: () -> Terminal
     @ViewBuilder var files: () -> Files
 
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
-            let dockHeight = WorkspaceChromeLayout.filesHeight(in: size.height, ratio: presentation.filesHeightRatio)
-            let terminalHeight = presentation.filesDockVisible
-                ? max(0, size.height - dockHeight - WorkspaceChromeLayout.dividerWidth) : size.height
             ZStack(alignment: .topLeading) {
                 terminal()
-                    .frame(width: size.width, height: terminalHeight)
-                    .opacity(presentation.fullFilesWorkspace ? 0 : 1)
-                    .allowsHitTesting(!presentation.fullFilesWorkspace)
-                    .accessibilityHidden(presentation.fullFilesWorkspace)
+                    .frame(width: size.width, height: size.height)
+                    .opacity(presentation.filesVisible ? 0 : 1)
+                    .allowsHitTesting(!presentation.filesVisible)
+                    .accessibilityHidden(presentation.filesVisible)
                 if presentation.filesVisible {
                     files()
-                        .frame(width: size.width, height: presentation.fullFilesWorkspace ? size.height : dockHeight)
-                        .offset(y: presentation.fullFilesWorkspace ? 0 : terminalHeight + WorkspaceChromeLayout.dividerWidth)
-                }
-                if presentation.filesDockVisible {
-                    WorkspaceDockDivider { delta in
-                        guard size.height > 0 else { return }
-                        onRatioChange(Double((dockHeight - delta) / size.height))
-                    }
-                    .frame(height: WorkspaceChromeLayout.dividerWidth)
-                    .offset(y: terminalHeight)
-                    .accessibilityLabel(Text("Resize Files Panel"))
+                        .frame(width: size.width, height: size.height)
                 }
             }
             .frame(width: size.width, height: size.height)
             .clipped()
-        }
-    }
-}
-
-private struct WorkspaceDockDivider: NSViewRepresentable {
-    var onDrag: (CGFloat) -> Void
-    func makeNSView(context: Context) -> WorkspaceDockDividerView { WorkspaceDockDividerView() }
-    func updateNSView(_ view: WorkspaceDockDividerView, context: Context) { view.onDrag = onDrag }
-}
-
-private final class WorkspaceDockDividerView: NSView {
-    var onDrag: (CGFloat) -> Void = { _ in }
-    override var mouseDownCanMoveWindow: Bool { false }
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeUpDown) }
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.separatorColor.setFill()
-        NSRect(x: 0, y: bounds.midY, width: bounds.width, height: 1).fill()
-        NSColor.secondaryLabelColor.setFill()
-        NSBezierPath(roundedRect: NSRect(x: bounds.midX - 14, y: bounds.midY - 1, width: 28, height: 2),
-                     xRadius: 1, yRadius: 1).fill()
-    }
-    override func mouseDown(with event: NSEvent) {
-        guard let window else { return }
-        let wasMovable = window.isMovable
-        window.isMovable = false
-        defer { window.isMovable = wasMovable }
-        let start = event.locationInWindow.y
-        let drag = onDrag
-        window.trackEvents(matching: [.leftMouseDragged, .leftMouseUp], timeout: .infinity, mode: .eventTracking) { next, stop in
-            guard let next else { stop.pointee = true; return }
-            if next.type == .leftMouseUp { stop.pointee = true; return }
-            drag(start - next.locationInWindow.y)
         }
     }
 }
