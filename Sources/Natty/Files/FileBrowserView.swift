@@ -421,7 +421,7 @@ struct FileColumnView: View {
                 set: { anchor in
                     // A view being removed temporarily reports nil; the browsing position belongs
                     // to the column, not the lifetime of this ScrollView.
-                    if let anchor { column.scrollAnchor = anchor }
+                    if let anchor, anchor != column.scrollAnchor { column.scrollAnchor = anchor }
                 }
             ), anchor: .top)
             .onChange(of: column.selectionCursor) { _, path in
@@ -607,9 +607,9 @@ struct FileColumnView: View {
         column.selection.contains(entry.path) ? column.selectedEntries : [entry]
     }
 
-    private func previewSelection(_ entry: FileEntry) {
+    private func previewSelection(_ entry: FileEntry, after delay: Duration = .zero) {
         guard column.preview?.entry != entry || column.preview?.error != nil else { return }
-        column.showPreview(entry, window: window)
+        column.showPreview(entry, window: window, after: delay)
     }
 
     // MARK: Keyboard
@@ -630,7 +630,7 @@ struct FileColumnView: View {
             let extending = press.modifiers.contains(.shift)
             if let entry = column.moveSelection(by: press.key == .upArrow ? -1 : 1, extending: extending),
                !extending {
-                previewSelection(entry)
+                previewSelection(entry, after: FileColumn.selectionPreviewDelay)
             }
             return .handled
         case .rightArrow:

@@ -76,20 +76,21 @@ struct TextPreviewDrawer: View {
     }
 
     @ViewBuilder private func content(_ preview: FileColumn.Preview) -> some View {
+        let kind = FilePreviewPolicy.kind(for: preview.entry)
+        let isDocument = kind == .html || kind == .markdown
         if let error = preview.error {
             Text(verbatim: error).foregroundStyle(chrome.danger)
                 .frame(maxWidth: .infinity, maxHeight: .infinity).padding(Theme.Space.m)
         } else if preview.isQuickLook {
             if let url = preview.quickLook { FilePreviewPane(url: url) {} }
             else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity) }
-        } else if let decoded = preview.decoded {
-            let kind = FilePreviewPolicy.kind(for: preview.entry)
-            if kind == .html || kind == .markdown {
-                DocumentPreview(text: decoded.text, isMarkdown: kind == .markdown,
+        } else if isDocument || preview.decoded != nil {
+            // 网页和 Markdown 读取期间也留在同一分支，↑↓ 换文件时复用同一个网页视图。
+            if isDocument {
+                DocumentPreview(text: preview.decoded?.text, isMarkdown: kind == .markdown,
                                 directory: column.isRemote ? nil : URL(fileURLWithPath: preview.entry.path).deletingLastPathComponent(),
                                 findRequest: findRequest + externalFindRequest)
-                    .id(preview.entry.path)
-            } else {
+            } else if let decoded = preview.decoded {
                 NativeTextPreview(text: decoded.text, path: preview.entry.path, findRequest: findRequest + externalFindRequest, onClose: close)
             }
             if preview.truncated && isWorkspaceCard {

@@ -77,7 +77,8 @@ struct PreviewSyntaxTests {
         view.apply(tokens: keywordTokens)
         expect(view.textStorage?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor == view.style.attributes(for: "keyword")[.foregroundColor] as? NSColor, "native storage paints Python keywords")
         view.setSelectedRange(NSRange(location: 8, length: 0))
-        expect(view.occurrenceRanges.count == 2, "native selection notification updates symbol occurrences")
+        try? await Task.sleep(for: .milliseconds(250))
+        expect(view.occurrenceRanges.count == 2, "native selection notification updates symbol occurrences once the caret rests")
         let selected = NSRange(location: 7, length: 2)
         view.setSelectedRange(selected)
         expect(view.selectedTextAttributes[.backgroundColor] as? NSColor == view.style.selection, "native selected text uses the current theme")
@@ -145,7 +146,61 @@ struct PreviewSyntaxTests {
         view.cancelOperation(nil)
         expect(closed, "Escape remains connected to the drawer")
         window.contentView = nil
-        print("PreviewSyntaxTests passed: 27 grammars, UTF-16, native colors/selection/copy, symbol/bracket matching, plain-text fallback")
+
+        let largeLine = "plain text line with repeated words and numbers 12345\n"
+        let largeFiles = ["unique_marker = 1\n" + String(repeating: largeLine, count: 9_600),
+                          "other_marker = 2\n" + String(repeating: largeLine, count: 9_500)]
+        let largePreview = PreviewCodeContainer()
+        largePreview.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+        let largeWindow = NSWindow(contentRect: largePreview.frame, styleMask: [.titled], backing: .buffered, defer: false)
+        largeWindow.contentView = largePreview
+        let canvas = largePreview.bitmapImageRepForCachingDisplay(in: largePreview.bounds)!
+        let clock = ContinuousClock()
+        var start = clock.now
+        for step in 0..<6 {
+            largePreview.code.load(largeFiles[step % 2])
+            largePreview.layoutSubtreeIfNeeded()
+            largePreview.cacheDisplay(in: largePreview.bounds, to: canvas)
+        }
+        let browsing = clock.now - start
+        start = clock.now
+        for step in 0..<10 {
+            largePreview.code.setSelectedRange(NSRange(location: step % 2 == 0 ? 3 : 25, length: 0))
+            largePreview.cacheDisplay(in: largePreview.bounds, to: canvas)
+        }
+        let caret = clock.now - start
+        largePreview.code.setSelectedRange(NSRange(location: 25, length: 0))
+        try? await Task.sleep(for: .milliseconds(250))
+        expect(largePreview.code.occurrenceRanges.count == 1000, "symbol occurrences still mark a large file once the caret rests")
+        largePreview.code.load("a\nb\n")
+        expect(abs(largePreview.code.lineRect(2)!.minY - largePreview.code.lineRect(1)!.maxY) < 0.5,
+               "the empty last line sits right below the previous line")
+
+        let codeSample = String(repeating: "def run(value):\n    return call(value, [1, 2]) # note\n", count: 3600)
+        start = clock.now
+        let codeTokens = await syntax.tokens(in: codeSample, path: "large.py")
+        let tokenizing = clock.now - start
+        start = clock.now
+        let cachedTokens = await syntax.tokens(in: codeSample, path: "large.py")
+        let cached = clock.now - start
+        expect(!codeTokens.isEmpty && cachedTokens.map(\.range) == codeTokens.map(\.range), "a file browsed again reuses its syntax tokens")
+        let superseded = Task { @MainActor in await syntax.tokens(in: codeSample + "\n", path: "superseded.py") }
+        superseded.cancel()
+        let supersededTokens = await superseded.value
+        let largeFileTokens = await syntax.tokens(in: largeFiles[0], path: "large.py")
+        expect(supersededTokens.isEmpty && largeFileTokens.isEmpty, "a superseded request and a file over 200 KB stay plain text")
+        largePreview.code.load(codeSample)
+        start = clock.now
+        largePreview.code.apply(tokens: codeTokens)
+        largePreview.layoutSubtreeIfNeeded()
+        largePreview.cacheDisplay(in: largePreview.bounds, to: canvas)
+        let painting = clock.now - start
+        print("large preview: browse 6×500KB \(browsing), caret 10× \(caret), tokenize 200KB \(tokenizing), cached \(cached), paint \(painting)")
+        // Debug 构建、机器繁忙时也不误报的宽松上限。
+        expect(browsing < .seconds(3) && caret < .milliseconds(300) && cached < .milliseconds(100) && painting < .milliseconds(600),
+               "large previews stay responsive")
+        largeWindow.contentView = nil
+        print("PreviewSyntaxTests passed: 27 grammars, UTF-16, native colors/selection/copy, symbol/bracket matching, plain-text fallback, large files")
     }
 
     static func expect(_ condition: @autoclosure () -> Bool, _ message: String) {

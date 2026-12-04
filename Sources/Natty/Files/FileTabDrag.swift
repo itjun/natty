@@ -196,14 +196,7 @@ final class FileTabHandleView: NSView {
 
     override func mouseExited(with event: NSEvent) {
         onHover(false)
-        restoreWindowMovementIfPointerLeft()
-    }
-
-    private func restoreWindowMovementIfPointerLeft() {
-        guard !pressed, let window else { return }
-        if !bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) {
-            window.isMovable = true
-        }
+        restoreWindowMovabilityIfPointerOutside(locked: pressed)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
@@ -265,7 +258,7 @@ final class FileTabHandleView: NSView {
         window.isMovable = false
         defer {
             pressed = false
-            restoreWindowMovementIfPointerLeft()
+            restoreWindowMovabilityIfPointerOutside(locked: pressed)
         }
         let start = event.locationInWindow
         var dragging = false

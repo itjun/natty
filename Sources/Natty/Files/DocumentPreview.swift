@@ -5,7 +5,8 @@ import WebKit
 
 /// HTML 和 Markdown 共用只读网页视图。文件中的脚本、表单和网络请求不能执行。
 struct DocumentPreview: View {
-    let text: String
+    /// Nil while the next file loads; the same web view stays so WebKit does not start over.
+    let text: String?
     let isMarkdown: Bool
     let directory: URL?
     let findRequest: Int
@@ -34,8 +35,14 @@ struct DocumentPreview: View {
                 .onExitCommand(perform: closeFind)
             }
             DocumentWebView(reader: reader)
+                .opacity(text != nil && reader.isLoaded ? 1 : 0)
+                .overlay { if text == nil { ProgressView() } }
         }
         .task(id: text) {
+            guard let text else {
+                closeFind()
+                return
+            }
             let body = isMarkdown ? await DocumentPreview.markdownHTML(text) : text
             guard !Task.isCancelled else { return }
             reader.load(body, directory: directory)
@@ -82,7 +89,10 @@ struct DocumentPreview: View {
 @MainActor
 private final class DocumentReader: NSObject, ObservableObject, WKNavigationDelegate {
     let webView: WKWebView
+    /// False until the current document has painted, so the previous file never flashes.
+    @Published private(set) var isLoaded = false
     private var initialURL: URL?
+    private var navigation: WKNavigation?
 
     override init() {
         let configuration = WKWebViewConfiguration()
@@ -99,7 +109,16 @@ private final class DocumentReader: NSObject, ObservableObject, WKNavigationDele
         let policy = "default-src 'none'; style-src 'unsafe-inline'\(local); img-src data:\(local); font-src data:\(local); form-action 'none'; base-uri 'none'"
         let document = "<!doctype html><meta charset=utf-8><meta http-equiv=\"Content-Security-Policy\" content=\"\(policy)\">" + body
         initialURL = directory ?? URL(string: "about:blank")
-        webView.loadHTMLString(document, baseURL: directory)
+        isLoaded = false
+        navigation = webView.loadHTMLString(document, baseURL: directory)
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if navigation === self.navigation { isLoaded = true }
+    }
+
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        if navigation === self.navigation { isLoaded = true }
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,

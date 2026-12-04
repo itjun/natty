@@ -50,10 +50,15 @@ final class FileColumn: ObservableObject, Identifiable {
     @Published var showHidden = false { didSet { reconcileScrollAnchor(); onStateChange?() } }
     @Published var sortKey: SortKey = .kind { didSet { onStateChange?() } }
     @Published var ascending = true { didSet { onStateChange?() } }
-    @Published var scrollAnchor: String? { didSet { onStateChange?() } }
-    @Published var preview: Preview? { didSet { onStateChange?() } }
+    /// Only the column's own views read it, so scrolling saves without redrawing the whole page.
+    @Published var scrollAnchor: String? { didSet { onScrollAnchorChange?() } }
+    /// The preview is not saved; only opening or closing it changes the workspace layout.
+    @Published var preview: Preview? { didSet { if (oldValue == nil) != (preview == nil) { onStateChange?() } } }
     @Published private(set) var readingEncoding: TextFile.Encoding?
     private var previewRequest = UUID()
+    private var previewTask: Task<Void, Never>?
+    /// ↑↓ through a folder reads only the file the selection rests on.
+    static let selectionPreviewDelay: Duration = .milliseconds(100)
     private var restoredState: FileWorkspace.Saved.Tab?
     private var anchor: String?
     @Published private(set) var selectionCursor: String?
@@ -69,6 +74,7 @@ final class FileColumn: ObservableObject, Identifiable {
     var savedScrollAnchor: String? { restoredState?.scrollAnchor ?? scrollAnchor }
     var onDirectoryChange: ((String) -> Void)?
     var onStateChange: (() -> Void)?
+    var onScrollAnchorChange: (() -> Void)?
 
     func restore(_ state: FileWorkspace.Saved.Tab) {
         restoredState = state
@@ -329,7 +335,8 @@ final class FileColumn: ObservableObject, Identifiable {
 
     // MARK: Preview
 
-    func showPreview(_ entry: FileEntry, using encoding: TextFile.Encoding? = nil, window: NSWindow? = nil) {
+    func showPreview(_ entry: FileEntry, using encoding: TextFile.Encoding? = nil, window: NSWindow? = nil,
+                     after delay: Duration = .zero) {
         guard let kind = FilePreviewPolicy.kind(for: entry) else { return }
         if kind == .quickLook {
             showQuickLook(entry, window: window)
@@ -340,19 +347,21 @@ final class FileColumn: ObservableObject, Identifiable {
         previewRequest = request
         preview = Preview(entry: entry, decoded: nil, truncated: false, error: nil)
         let limit = FileBrowserLayout.previewByteLimit
-        Task {
+        previewTask?.cancel()
+        previewTask = Task {
             do {
-                let revision = try await fileSystem.revision(entry.path)
-                let data = try await fileSystem.read(entry.path, limit: limit + 1)
+                if delay > .zero { try await Task.sleep(for: delay) }
+                let snapshot = try await fileSystem.readPreview(entry.path, limit: limit + 1)
                 guard previewRequest == request, preview?.entry == entry else { return }
-                guard try await fileSystem.revision(entry.path) == revision else { throw FileSafety.changed() }
+                let truncated = snapshot.data.count > limit
+                let decoded = await Task.detached(priority: .userInitiated) {
+                    TextFile.decodePreview(Data(snapshot.data.prefix(limit)), using: encoding, truncated: truncated)
+                }.value
                 guard previewRequest == request, preview?.entry == entry else { return }
-                let truncated = data.count > limit
-                let decoded = TextFile.decodePreview(Data(data.prefix(limit)), using: encoding, truncated: truncated)
                 preview = Preview(
                     entry: entry, decoded: decoded, truncated: truncated,
                     error: decoded == nil ? String(localized: "Not a text file") : nil,
-                    revision: revision
+                    revision: snapshot.revision
                 )
             } catch {
                 guard previewRequest == request, preview?.entry == entry else { return }
@@ -371,6 +380,7 @@ final class FileColumn: ObservableObject, Identifiable {
         guard FilePreviewPolicy.kind(for: entry) == .quickLook else { return }
         let request = UUID()
         previewRequest = request
+        previewTask?.cancel()
         readingEncoding = nil
         guard isRemote else {
             preview = Preview(
@@ -485,6 +495,7 @@ final class FileWorkspace: ObservableObject {
     weak var model: AppModel?
     weak var windowState: WindowState?
     var onChange: ((Saved) -> Void)?
+    private var pendingSave: Task<Void, Never>?
 
     init(saved: Saved?, model: AppModel, window: WindowState, loadImmediately: Bool = true) {
         self.model = model
@@ -765,6 +776,17 @@ final class FileWorkspace: ObservableObject {
         column.onDirectoryChange = { [weak self] _ in self?.save() }
         column.onStateChange = { [weak self] in
             self?.objectWillChange.send()
+            self?.scheduleSave()
+        }
+        column.onScrollAnchorChange = { [weak self] in self?.scheduleSave() }
+    }
+
+    /// Selection and scrolling change in bursts; one write covers the burst.
+    private func scheduleSave() {
+        guard pendingSave == nil else { return }
+        pendingSave = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            guard !Task.isCancelled else { return }
             self?.save()
         }
     }
@@ -783,6 +805,8 @@ final class FileWorkspace: ObservableObject {
     }
 
     private func save() {
+        pendingSave?.cancel()
+        pendingSave = nil
         func saved(_ column: FileColumn) -> Saved.Tab {
             Saved.Tab(host: column.fileSystem.host, path: column.savedPath,
                       selection: Array(column.selection), filter: column.filter, showHidden: column.showHidden,

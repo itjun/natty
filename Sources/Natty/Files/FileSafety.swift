@@ -94,6 +94,25 @@ extension FileSystem {
         return FileReadSnapshot(data: data, revision: before)
     }
 
+    /// At most `limit` bytes and the revision they were read at. A host answers in one round trip:
+    /// the revision line, then the bytes.
+    func readPreview(_ path: String, limit: Int) async throws -> FileReadSnapshot {
+        guard let host else {
+            let before = try await revision(path)
+            let data = try await read(path, limit: limit)
+            guard try await revision(path) == before else { throw FileSafety.changed() }
+            return FileReadSnapshot(data: data, revision: before)
+        }
+        let quoted = FileRules.shellQuote(path)
+        let stat = "stat -c '%d:%i:%s:%f:%y:%z' -- \(quoted)"
+        let changed = FileRules.shellQuote(String(localized: "The file changed. Refresh it and try again."))
+        let output = try await RemoteShell.run(alias: host, command:
+            "before=$(\(stat)) && printf '%s\\n' \"$before\" && head -c \(limit) -- \(quoted) && if [ \"$(\(stat))\" = \"$before\" ]; then :; else printf '%s\\n' \(changed) >&2; exit 1; fi")
+        guard let newline = output.firstIndex(of: 10) else { throw FileSafety.changed() }
+        return FileReadSnapshot(data: Data(output[output.index(after: newline)...]),
+                                revision: FileRevision(token: String(decoding: output[..<newline], as: UTF8.self)))
+    }
+
     func rename(_ path: String, to target: String) async throws {
         let name = (target as NSString).lastPathComponent
         guard try await existingNames(in: FileRules.parent(of: target), among: [name]).isEmpty else {
