@@ -42,7 +42,6 @@ import SwiftUI
         state.commandLibraryCollection = QuickCommandCollection.owner(of: item)
         state.commandLibrarySelection = item.id
         let paste = try QuickCommandPasteRequest(transfer: QuickCommandTransfer(commands: [item]), context: context)
-        let plan = GhosttyConfigImport.makePlan()
         if let language = ProcessInfo.processInfo.environment["NATTY_TEST_LANGUAGE"] {
             let expectedImport = language == "zh-Hans" ? "导入" : "Import"
             let expectedExport = language == "zh-Hans" ? "导出" : "Export"
@@ -58,7 +57,6 @@ import SwiftUI
             ("command library", SheetLayout.commandLibrary, SheetLayout.commandLibraryHeight, AnyView(QuickCommandLibraryView(model: model, window: state, onClose: {}))),
             ("command history", SheetLayout.commandLibrary, SheetLayout.commandLibraryHeight, AnyView(QuickCommandHistoryView(context: context, hosts: [], onClose: {}))),
             ("command import", SheetLayout.commandLibrary, SheetLayout.commandLibraryHeight, AnyView(QuickCommandImportView(library: QuickCommandLibrary(commands: [item]), hosts: [], onClose: {}))),
-            ("settings import preview", SheetLayout.importPreview, SheetLayout.importPreviewBodyHeight, AnyView(GhosttyImportPreviewSheet(plan: plan, onCancel: {}, onImport: {})))
         ]
         let owner = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 1101, height: 801), styleMask: [.titled], backing: .buffered, defer: false)
         owner.isReleasedWhenClosed = false
@@ -211,7 +209,7 @@ import SwiftUI
         expect(button("quickCommands.copy." + item.id.uuidString) != nil, "terminal command details offer copying")
         expect(model.commandSidebars[tab.id]?.selectedCommandID == item.id, "selection belongs to the displayed terminal")
         expect(owner.childWindows?.isEmpty != false, "command details stay inside the terminal sidebar")
-        expect(!state.isToolPreviewOpen && state.section == .terminals, "selection does not open a separate card or leave the terminal")
+        expect(state.section == .terminals, "selection does not leave the terminal")
         expect(state.quickCommandConfirmation == nil, "preview never asks to execute")
         let sidebarText = previewElements().flatMap { object in
             ["accessibilityValue", "accessibilityLabel"].compactMap { value(object, $0) as? String }

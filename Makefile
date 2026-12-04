@@ -138,8 +138,6 @@ test: test-release-signing test-ssh-configuration test-command-transparency test
 	/tmp/natty-shell-escape-test
 	swiftc -o /tmp/natty-shell-integration-test Sources/Natty/TerminalSettings.swift Sources/Natty/ShellIntegration.swift Tests/ShellIntegrationTests.swift
 	/tmp/natty-shell-integration-test
-	swiftc -o /tmp/natty-ghostty-config-importer-test Sources/Natty/TerminalSettings.swift Sources/Natty/GhosttyConfigImporter.swift Tests/GhosttyConfigImporterTests.swift
-	/tmp/natty-ghostty-config-importer-test
 	swiftc -o /tmp/natty-keyboard-shortcuts-test Sources/Natty/KeyboardShortcuts.swift Tests/KeyboardShortcutsTests.swift
 	/tmp/natty-keyboard-shortcuts-test
 	swiftc -o /tmp/natty-drop-zone-layout-test Sources/Natty/DropZoneLayout.swift Tests/DropZoneLayoutTests.swift

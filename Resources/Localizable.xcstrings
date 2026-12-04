@@ -5147,23 +5147,6 @@
         }
       }
     },
-    "Resize Files Panel" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Resize Files Panel"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "调整文件区宽度"
-          }
-        }
-      }
-    },
     "Restore Files Panel" : {
       "extractionState" : "manual",
       "localizations" : {

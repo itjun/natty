@@ -1,18 +1,11 @@
 import AppKit
 import SwiftUI
 
-/// Settings → Advanced: import from Ghostty's config files, the custom snippet, and the config
-/// Ghostty is running with.
+/// Settings → Advanced: custom Ghostty snippet and the config currently running.
 struct AdvancedSettingsPage: View {
     var isActive = true
     @Environment(\.windowChrome) private var chrome
     @ObservedObject private var diagnostics = TerminalConfigDiagnostics.shared
-    @ObservedObject private var importRequests = GhosttyImportRequests.shared
-    @State private var detectedFiles: [URL] = []
-    @State private var hasBackup = false
-    /// The plan shown in the preview sheet; nil closes the sheet.
-    @State private var plan: GhosttyImportPlan?
-    @State private var importStatus: LocalizedStringKey?
     @State private var snippetDraft = ""
     @State private var storedSnippet = ""
     @State private var showsRenderedConfig = false
@@ -20,107 +13,16 @@ struct AdvancedSettingsPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xl) {
-            importCard
             snippetCard
             renderedConfigCard
         }
         .onAppear {
             reloadState()
             snippetDraft = storedSnippet
-            openPendingPreview()
         }
-        .onChange(of: importRequests.previewPending) { _, _ in
-            openPendingPreview()
-        }
-        .onChange(of: isActive) { _, active in
-            if active { openPendingPreview() }
-        }
-        .familySheet(isPresented: Binding(
-            get: { plan != nil },
-            set: { presented in
-                if !presented {
-                    plan = nil
-                }
-            }
-        ), width: SheetLayout.importPreview, height: SheetLayout.importPreviewBodyHeight) {
-            if let plan {
-                GhosttyImportPreviewSheet(
-                    plan: plan,
-                    onCancel: { self.plan = nil },
-                    onImport: { runImport(plan) }
-                )
-                .environment(\.windowChrome, chrome)
-            }
-        }
-    }
-
-    // MARK: Import
-
-    private var importCard: some View {
-        SettingsCard("Import from Ghostty") {
-            VStack(alignment: .leading, spacing: Theme.Space.m) {
-                if detectedFiles.isEmpty {
-                    Text("No Ghostty config file was found. Ghostty reads ~/.config/ghostty/config.ghostty and ~/Library/Application Support/com.mitchellh.ghostty/config.ghostty.")
-                        .font(Theme.Font.body)
-                        .foregroundStyle(chrome.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    Text("Config files found:")
-                        .font(Theme.Font.body)
-                        .foregroundStyle(chrome.secondary)
-                    ForEach(detectedFiles, id: \.self) { url in
-                        Text(verbatim: (url.path as NSString).abbreviatingWithTildeInPath)
-                            .font(Theme.Font.paneTitle)
-                            .foregroundStyle(chrome.text)
-                            .textSelection(.enabled)
-                    }
-                }
-                HStack(spacing: Theme.Space.m) {
-                    Button("Import Configuration from Ghostty…") {
-                        importStatus = nil
-                        plan = GhosttyConfigImport.makePlan()
-                    }
-                    .clickableCursor().disabled(detectedFiles.isEmpty)
-                    if hasBackup {
-                        Button("Undo Last Import") {
-                            GhosttyConfigImport.undoLastImport()
-                            importStatus = "Last import undone"
-                            reloadState()
-                            snippetDraft = storedSnippet
-                        }.clickableCursor()
-                    }
-                }
-                if let importStatus {
-                    Label(importStatus, systemImage: "checkmark.circle")
-                        .font(Theme.Font.body)
-                        .foregroundStyle(chrome.success)
-                }
-            }
-        }
-    }
-
-    private func openPendingPreview() {
-        if !isActive || !importRequests.previewPending {
-            return
-        }
-        importRequests.previewPending = false
-        if detectedFiles.isEmpty {
-            return
-        }
-        plan = GhosttyConfigImport.makePlan()
-    }
-
-    private func runImport(_ plan: GhosttyImportPlan) {
-        GhosttyConfigImport.applyPlan(plan)
-        importStatus = "Import complete"
-        self.plan = nil
-        reloadState()
-        snippetDraft = storedSnippet
     }
 
     private func reloadState() {
-        detectedFiles = GhosttyConfigImport.detectedFiles()
-        hasBackup = GhosttyConfigImport.hasBackup()
         storedSnippet = TerminalSettings.load().customConfig
         renderedConfig = AdvancedSettingsPage.appGeneratedConfig()
     }
@@ -256,207 +158,6 @@ struct AdvancedSettingsPage: View {
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(chrome.accent)
             .buttonStyle(FamilyButtonStyle())
-        }
-    }
-}
-
-/// Everything an import would do, grouped, before anything is written.
-struct GhosttyImportPreviewSheet: View {
-    @Environment(\.windowChrome) private var chrome
-    let plan: GhosttyImportPlan
-    let onCancel: () -> Void
-    let onImport: () -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: Theme.Space.xs) {
-                Text("Import from Ghostty")
-                    .font(Theme.Font.sectionTitle)
-                    .foregroundStyle(chrome.text)
-                ForEach(plan.files, id: \.self) { url in
-                    Text(verbatim: (url.path as NSString).abbreviatingWithTildeInPath)
-                        .font(Theme.Font.paneTitle)
-                        .foregroundStyle(chrome.secondary)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(Theme.Space.l)
-
-            Rectangle().fill(chrome.hairline).frame(height: 1)
-
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: Theme.Space.l) {
-                    if plan.changesNothing {
-                        Text("Nothing to change: the app already matches your Ghostty configuration.")
-                            .font(Theme.Font.body)
-                            .foregroundStyle(chrome.secondary)
-                    }
-                    settingsSection
-                    themeSection
-                    customSection
-                    shortcutsSection
-                    ignoredSection
-                    unmigratedSection
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(Theme.Space.l)
-            }
-
-            Rectangle().fill(chrome.hairline).frame(height: 1)
-
-            HStack(spacing: Theme.Space.m) {
-                Spacer(minLength: 0)
-                Button("Cancel", action: onCancel).clickableCursor()
-                    .keyboardShortcut(.cancelAction)
-                Button("Import", action: onImport)
-                    .keyboardShortcut(.defaultAction)
-                    .buttonStyle(FamilyButtonStyle(kind: .primary))
-                    .disabled(plan.changesNothing)
-            }
-            .padding(Theme.Space.l)
-        }
-        .frame(width: SheetLayout.importPreview, height: SheetLayout.importPreviewBodyHeight)
-        .background(chrome.background)
-    }
-
-    @ViewBuilder
-    private var settingsSection: some View {
-        if !plan.settingsChanges.isEmpty {
-            section("Settings to Apply") {
-                ForEach(plan.settingsChanges, id: \.key) { change in
-                    if change.isUnchanged {
-                        row(
-                            String(format: String(localized: "%@: %@ (unchanged)"), change.key, change.newValue),
-                            color: chrome.secondary
-                        )
-                    } else {
-                        row(String(format: String(localized: "%@: %@ → %@"), change.key, change.oldValue, change.newValue))
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var themeSection: some View {
-        if !plan.theme.isEmpty {
-            section("Theme") {
-                if let light = plan.theme.light {
-                    themeRow(light, dark: false)
-                }
-                if let dark = plan.theme.dark {
-                    themeRow(dark, dark: true)
-                }
-                ForEach(plan.theme.warnings, id: \.self) { warning in
-                    row(warning, color: chrome.warning)
-                }
-            }
-        }
-    }
-
-    private func themeRow(_ slot: GhosttyThemeSlotPlan, dark: Bool) -> some View {
-        let text: String
-        if slot.isUnchanged {
-            if dark {
-                text = String(format: String(localized: "Dark: %@ (unchanged)"), slot.name)
-            } else {
-                text = String(format: String(localized: "Light: %@ (unchanged)"), slot.name)
-            }
-        } else if dark {
-            text = String(format: String(localized: "Dark: %@ (now %@)"), slot.name, slot.currentName)
-        } else {
-            text = String(format: String(localized: "Light: %@ (now %@)"), slot.name, slot.currentName)
-        }
-        if slot.isUnchanged {
-            return row(text, color: chrome.secondary)
-        }
-        return row(text)
-    }
-
-    @ViewBuilder
-    private var customSection: some View {
-        if !plan.customLines.isEmpty {
-            section("Add to Custom Snippet") {
-                ForEach(plan.customLines, id: \.self) { line in
-                    Text(verbatim: line)
-                        .font(Theme.Font.paneTitle)
-                        .foregroundStyle(chrome.text)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var shortcutsSection: some View {
-        if !plan.shortcuts.isEmpty {
-            section("Keyboard Shortcuts") {
-                ForEach(plan.shortcuts, id: \.shortcutID) { shortcut in
-                    if let id = AppShortcutID(rawValue: shortcut.shortcutID) {
-                        let newChord = GhosttyConfigImport.chord(for: shortcut.trigger)
-                        let oldChord = AppShortcuts.chord(for: id)
-                        if newChord == oldChord {
-                            row(
-                                String(format: String(localized: "%@: %@ (unchanged)"), GhosttyConfigImport.shortcutTitle(id), newChord.display),
-                                color: chrome.secondary
-                            )
-                        } else {
-                            row(String(format: String(localized: "%@: %@ → %@"), GhosttyConfigImport.shortcutTitle(id), oldChord.display, newChord.display))
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var ignoredSection: some View {
-        if !plan.ignored.isEmpty {
-            section("Ignored") {
-                ForEach(plan.ignored, id: \.line) { item in
-                    reasonRow(item.line, reason: item.reason.message)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var unmigratedSection: some View {
-        if !plan.unmigrated.isEmpty || !plan.warnings.isEmpty {
-            section("Not Migrated") {
-                ForEach(plan.warnings, id: \.self) { warning in
-                    row(warning, color: chrome.warning)
-                }
-                ForEach(plan.unmigrated, id: \.line) { item in
-                    reasonRow(item.line, reason: item.reason)
-                }
-            }
-        }
-    }
-
-    private func section<Content: View>(_ title: LocalizedStringKey, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: Theme.Space.xs) {
-            Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(chrome.secondary)
-            content()
-        }
-    }
-
-    private func row(_ text: String, color: Color? = nil) -> some View {
-        Text(verbatim: text)
-            .font(Theme.Font.body)
-            .foregroundStyle(color ?? chrome.text)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func reasonRow(_ line: String, reason: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: line)
-                .font(Theme.Font.paneTitle)
-                .foregroundStyle(chrome.text)
-            Text(verbatim: reason)
-                .font(Theme.Font.rowMeta)
-                .foregroundStyle(chrome.secondary)
         }
     }
 }
