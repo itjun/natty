@@ -84,7 +84,6 @@
 		6D0D5D9750BD0974CA0E7515 /* SymbolsNerdFont-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 5A7A3768A98AF189B91D6DA8 /* SymbolsNerdFont-LICENSE.txt */; };
 		6DC66901D8465B93527FC7A2 /* TerminalProgramIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36F1A630E35F74FDC66032E3 /* TerminalProgramIcon.swift */; };
 		6F64DA843737DCE60753C44E /* ProgramIcons.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 28DAD5836387AB13CB44712A /* ProgramIcons.xcassets */; };
-		74FE1D93646C5E9198809B3D /* WorkspaceGit.swift in Sources */ = {isa = PBXBuildFile; fileRef = B44D4A62EE330FA3627DBF53 /* WorkspaceGit.swift */; };
 		7562E8CB239832C149139EB4 /* SidebarActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = D9269123C604BAC1FA5C1289 /* SidebarActions.swift */; };
 		75F0B3F286A709CA550A01A7 /* QuickCommandStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 268DFD89F114B1196E5B21CB /* QuickCommandStore.swift */; };
 		763E866010FE8298B7D82C6F /* FocusRing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F88E6DA3828348DCE1817EA /* FocusRing.swift */; };
@@ -97,17 +96,14 @@
 		84AA2B735791B4AB55C2B8CA /* TerminalCommandLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0535CED51F46CCF6A4F0CBF3 /* TerminalCommandLine.swift */; };
 		87399565FE88F2E9D083EE21 /* TerminalThemes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86F767B7FE75A27DB8E38E25 /* TerminalThemes.swift */; };
 		8758D9EA14BF88DF7E84339D /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 82EA13EB1D3C3A919C37AF77 /* Localizable.xcstrings */; };
-		8803CA34FD702C17B9B03580 /* WorkspaceToolSidebar.swift in Sources */ = {isa = PBXBuildFile; fileRef = C639A178609DF988541B3E59 /* WorkspaceToolSidebar.swift */; };
 		890A941F15E65671BBE1F133 /* DragDrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 534F76CC1238E5236F0F1C1A /* DragDrop.swift */; };
 		89901F377405944133314F86 /* TerminalAssociations.swift in Sources */ = {isa = PBXBuildFile; fileRef = D592CC5714316C847E83E87D /* TerminalAssociations.swift */; };
 		89E02D8DCB78DBD450CE2E70 /* LocalCommandBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5ECDAAA12BD684EFAD7D7981 /* LocalCommandBridge.swift */; };
 		8A7F734FB8D0A65FF2A7097A /* TerminalDark.ghostty in Resources */ = {isa = PBXBuildFile; fileRef = 2CFD23706AAF6B4E2243C1DF /* TerminalDark.ghostty */; };
 		8CF136F2810181B48184E75F /* QuickCommandActions.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECF06ACC377AFC4FAB9BDAD8 /* QuickCommandActions.swift */; };
 		8DD4D731D6F9AFAE36D5348E /* ProgramIcons-UPSTREAM-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 3215047C3AC3CD783DDF9F08 /* ProgramIcons-UPSTREAM-LICENSE.txt */; };
-		8DE720A544DB2CF8395CA9DC /* GhosttyConfigImport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FACC1E4C0979BC92222AD26 /* GhosttyConfigImport.swift */; };
 		8F1DA4731E9D36AA8F57FC9F /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E54569B7A75B27E3517C87B2 /* AppModel.swift */; };
 		8F6B2C73265D1F213B899117 /* natty-icon.svg in Resources */ = {isa = PBXBuildFile; fileRef = 7557D86F06F2D50CA6B6E34C /* natty-icon.svg */; };
-		90F4858C4080E1AE98C878A4 /* GhosttyConfigImporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA823FA4B6776C192EBF454A /* GhosttyConfigImporter.swift */; };
 		91B78383D7668BA731A50AE3 /* NativeTextPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12A5ED3C840383317AB04261 /* NativeTextPreview.swift */; };
 		9528998362455191D1A03747 /* FileRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11745F38F638322E0F6F067 /* FileRules.swift */; };
 		965BDBA256DCE7AA52E8FCD5 /* SidebarMenus.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4AFDEA929702C30296DB091 /* SidebarMenus.swift */; };
@@ -214,7 +210,6 @@
 		2CFD23706AAF6B4E2243C1DF /* TerminalDark.ghostty */ = {isa = PBXFileReference; path = TerminalDark.ghostty; sourceTree = "<group>"; };
 		2DCBCD4E582A47A0F38C6101 /* Sparkle.LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = Sparkle.LICENSE.txt; sourceTree = "<group>"; };
 		2F99FD4930ED08D8202EBF50 /* QuickCommandSidebarExecution.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickCommandSidebarExecution.swift; sourceTree = "<group>"; };
-		2FACC1E4C0979BC92222AD26 /* GhosttyConfigImport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GhosttyConfigImport.swift; sourceTree = "<group>"; };
 		30AD25CE94E6CCDBCB9A7303 /* WorkspaceToolbar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceToolbar.swift; sourceTree = "<group>"; };
 		31DE144A00684D859DD62234 /* TerminalThemeCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalThemeCatalog.swift; sourceTree = "<group>"; };
 		3215047C3AC3CD783DDF9F08 /* ProgramIcons-UPSTREAM-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "ProgramIcons-UPSTREAM-LICENSE.txt"; sourceTree = "<group>"; };
@@ -285,13 +280,11 @@
 		B123AA70814EBB92F874AD98 /* FamilyControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FamilyControls.swift; sourceTree = "<group>"; };
 		B1712F71CB458B7F69E543F9 /* WindowTitleSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowTitleSync.swift; sourceTree = "<group>"; };
 		B3FBAAD22EDF65B88F84C056 /* AppUpdateSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdateSettings.swift; sourceTree = "<group>"; };
-		B44D4A62EE330FA3627DBF53 /* WorkspaceGit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceGit.swift; sourceTree = "<group>"; };
 		B5C7319F06010D229C09D7C3 /* FileIcons-NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "FileIcons-NOTICE.txt"; sourceTree = "<group>"; };
 		B8F47C849228B2288B46A819 /* TerminalEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalEvents.swift; sourceTree = "<group>"; };
 		B8FF5ACD983A9E3C0A3BDCC2 /* QuickCommandHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickCommandHistory.swift; sourceTree = "<group>"; };
 		BB4566769DC901AB90F9B046 /* TerminalSessionConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalSessionConnection.swift; sourceTree = "<group>"; };
 		C088AB2B49B5968A4E897391 /* natty */ = {isa = PBXFileReference; path = natty; sourceTree = "<group>"; };
-		C639A178609DF988541B3E59 /* WorkspaceToolSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceToolSidebar.swift; sourceTree = "<group>"; };
 		C7E32FF52789DFEBE798D08A /* AppNotification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppNotification.swift; sourceTree = "<group>"; };
 		C7FCD550557FDCAB89FBB1AA /* KeyboardShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardShortcuts.swift; sourceTree = "<group>"; };
 		C82878ACF9932EFD40210EC2 /* PreviewSyntax.LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = PreviewSyntax.LICENSE.txt; sourceTree = "<group>"; };
@@ -315,7 +308,6 @@
 		E0AFD85172BAF5B6E89A2120 /* TerminalFind.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalFind.swift; sourceTree = "<group>"; };
 		E2B28E54C4D4697AE21C77A2 /* FileTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileTransfer.swift; sourceTree = "<group>"; };
 		E54569B7A75B27E3517C87B2 /* AppModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppModel.swift; sourceTree = "<group>"; };
-		EA823FA4B6776C192EBF454A /* GhosttyConfigImporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GhosttyConfigImporter.swift; sourceTree = "<group>"; };
 		ECF06ACC377AFC4FAB9BDAD8 /* QuickCommandActions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickCommandActions.swift; sourceTree = "<group>"; };
 		EEF736A1BD720142FC5D5FD2 /* TerminalOutputStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalOutputStore.swift; sourceTree = "<group>"; };
 		F03F3F46B8CBA4E3DD8DD821 /* NattyIcon.icon */ = {isa = PBXFileReference; lastKnownFileType = wrapper.icon; path = NattyIcon.icon; sourceTree = "<group>"; };
@@ -443,8 +435,6 @@
 				FB56CA03261810011913F62A /* FamilyModal.swift */,
 				04334A6E8B48596C72927285 /* FilePreviewPane.swift */,
 				7F88E6DA3828348DCE1817EA /* FocusRing.swift */,
-				2FACC1E4C0979BC92222AD26 /* GhosttyConfigImport.swift */,
-				EA823FA4B6776C192EBF454A /* GhosttyConfigImporter.swift */,
 				70E7976AF0B4B7A4C1D0AA15 /* HostInformationView.swift */,
 				1CA6C4EE9C7C9A8AA4EEFFE6 /* HostPicker.swift */,
 				F0A47C2B4925369AFA79AE5D /* Info.plist */,
@@ -521,10 +511,8 @@
 				F59E223C84D21657E067C888 /* WorkspaceActions.swift */,
 				005FE3013292CE08BDA3D7D6 /* WorkspaceBoard.swift */,
 				16980F84CDA5E7022724A53E /* WorkspaceExternalOpen.swift */,
-				B44D4A62EE330FA3627DBF53 /* WorkspaceGit.swift */,
 				8C254D419D3C23690E0AB80D /* WorkspacePresentation.swift */,
 				30AD25CE94E6CCDBCB9A7303 /* WorkspaceToolbar.swift */,
-				C639A178609DF988541B3E59 /* WorkspaceToolSidebar.swift */,
 				53756ADFE78262B9401B9D3D /* Files */,
 			);
 			name = Natty;
@@ -683,18 +671,21 @@
 /* Begin PBXShellScriptBuildPhase section */
 		51C6ADDE296B4648014FE41C /* Build terminal session host */ = {
 			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			inputFileListPaths = (
 			);
 			inputPaths = (
+				"$(SRCROOT)/scripts/build-session-host.sh",
+				"$(SRCROOT)/Sources/SessionHost/main.c",
+				"$(SRCROOT)/build/libghostty/libghostty-vt.a",
 			);
 			name = "Build terminal session host";
 			outputFileListPaths = (
 			);
 			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/NattySessionHost",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -702,37 +693,41 @@
 		};
 		9CC5EB693EF6D1DED0D658AA /* Validate release signing */ = {
 			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			inputFileListPaths = (
 			);
 			inputPaths = (
+				"$(SRCROOT)/scripts/validate-release-signing.sh",
+				"$(SRCROOT)/Resources/AdHoc.entitlements",
+				"$(SRCROOT)/Resources/Debug.entitlements",
 			);
 			name = "Validate release signing";
 			outputFileListPaths = (
 			);
 			outputPaths = (
+				"$(DERIVED_FILE_DIR)/natty-release-signing.ok",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "\"${SRCROOT}/scripts/validate-release-signing.sh\"";
+			shellScript = "\"${SRCROOT}/scripts/validate-release-signing.sh\"\nmkdir -p \"$(dirname \"${SCRIPT_OUTPUT_FILE_0}\")\"\ntouch \"${SCRIPT_OUTPUT_FILE_0}\"\n";
 		};
 		C1F3833208ED9AB25408559F /* Install readable fallback icon */ = {
 			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
 			buildActionMask = 2147483647;
 			files = (
 			);
 			inputFileListPaths = (
 			);
 			inputPaths = (
+				"$(SRCROOT)/Resources/ApplicationIcons/Original.icns",
 			);
 			name = "Install readable fallback icon";
 			outputFileListPaths = (
 			);
 			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/NattyIcon.icns",
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
@@ -783,8 +778,6 @@
 				0F0ACA647FBA434BE24B988B /* FileWorkspaceState.swift in Sources */,
 				ED6C23A54D3235BC930FDBB8 /* FilesWorkspaceView.swift in Sources */,
 				763E866010FE8298B7D82C6F /* FocusRing.swift in Sources */,
-				8DE720A544DB2CF8395CA9DC /* GhosttyConfigImport.swift in Sources */,
-				90F4858C4080E1AE98C878A4 /* GhosttyConfigImporter.swift in Sources */,
 				3D42EDA4A0A08EA662BEBF23 /* HostInformationView.swift in Sources */,
 				0E4C3D038FB62FF65332F364 /* HostPicker.swift in Sources */,
 				CD0BA0C07921C41460855166 /* KeyboardShortcuts.swift in Sources */,
@@ -868,9 +861,7 @@
 				4655DD9CC70A891AC0887A26 /* WorkspaceActions.swift in Sources */,
 				E30D7D476EDB922D0438CD2E /* WorkspaceBoard.swift in Sources */,
 				4A2C1431E3EA9A4898449290 /* WorkspaceExternalOpen.swift in Sources */,
-				74FE1D93646C5E9198809B3D /* WorkspaceGit.swift in Sources */,
 				042A070C3664249A072B2607 /* WorkspacePresentation.swift in Sources */,
-				8803CA34FD702C17B9B03580 /* WorkspaceToolSidebar.swift in Sources */,
 				443EFB458604FF8523F68ECD /* WorkspaceToolbar.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -942,6 +933,7 @@
 				CODE_SIGN_IDENTITY = "Developer ID Application: MOE AI LLC (NCFNX3LJ83)";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
+				COMPILER_INDEX_STORE_ENABLE = NO;
 				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = NCFNX3LJ83;
 				ENABLE_APP_SANDBOX = NO;
@@ -970,6 +962,7 @@
 				CODE_SIGN_IDENTITY = "Developer ID Application: MOE AI LLC (NCFNX3LJ83)";
 				CODE_SIGN_STYLE = Manual;
 				COMBINE_HIDPI_IMAGES = YES;
+				COMPILER_INDEX_STORE_ENABLE = NO;
 				CURRENT_PROJECT_VERSION = 19;
 				DEVELOPMENT_TEAM = NCFNX3LJ83;
 				ENABLE_APP_SANDBOX = NO;

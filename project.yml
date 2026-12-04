@@ -109,14 +109,33 @@ targets:
               - public.plain-text
     preBuildScripts:
       - name: Validate release signing
-        basedOnDependencyAnalysis: false
-        script: '"${SRCROOT}/scripts/validate-release-signing.sh"'
+        basedOnDependencyAnalysis: true
+        inputFiles:
+          - $(SRCROOT)/scripts/validate-release-signing.sh
+          - $(SRCROOT)/Resources/AdHoc.entitlements
+          - $(SRCROOT)/Resources/Debug.entitlements
+        outputFiles:
+          - $(DERIVED_FILE_DIR)/natty-release-signing.ok
+        script: |
+          "${SRCROOT}/scripts/validate-release-signing.sh"
+          mkdir -p "$(dirname "${SCRIPT_OUTPUT_FILE_0}")"
+          touch "${SCRIPT_OUTPUT_FILE_0}"
     postBuildScripts:
       - name: Build terminal session host
-        basedOnDependencyAnalysis: false
+        basedOnDependencyAnalysis: true
+        inputFiles:
+          - $(SRCROOT)/scripts/build-session-host.sh
+          - $(SRCROOT)/Sources/SessionHost/main.c
+          - $(SRCROOT)/build/libghostty/libghostty-vt.a
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/NattySessionHost
         script: 'bash "${SRCROOT}/scripts/build-session-host.sh" "${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}/Helpers/NattySessionHost"'
       - name: Install readable fallback icon
-        basedOnDependencyAnalysis: false
+        basedOnDependencyAnalysis: true
+        inputFiles:
+          - $(SRCROOT)/Resources/ApplicationIcons/Original.icns
+        outputFiles:
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/NattyIcon.icns
         script: |
           # 分层图标的白色轮廓依赖系统着色；普通 ICNS 使用完整的蓝白图标。
           # 在签名前替换备用资源，保留 Assets.car 中的系统自适应图标。
@@ -140,6 +159,7 @@ targets:
         CODE_SIGN_STYLE: Manual
         DEVELOPMENT_TEAM: NCFNX3LJ83
         LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+        COMPILER_INDEX_STORE_ENABLE: NO
       configs:
         Debug:
           CODE_SIGN_ENTITLEMENTS: Resources/Debug.entitlements

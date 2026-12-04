@@ -72,10 +72,19 @@ test-app-update-controller:
 test-app-update-restart:
 	bash scripts/test-app-update-restart.sh
 
-# Compile, then install into /Applications (quit → replace → relaunch if needed).
+# Full compile (never incremental), then install into /Applications (quit → replace → relaunch).
+XCODEBUILD_FLAGS = -project Natty.xcodeproj -scheme Natty -configuration Debug \
+	-derivedDataPath $(DERIVED_DATA) -clonedSourcePackagesDirPath build/SourcePackages \
+	-disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
+	CODE_SIGN_IDENTITY="$(CODE_SIGN_IDENTITY)" CODE_SIGN_STYLE=Manual \
+	COMPILER_INDEX_STORE_ENABLE=NO -skipPackagePluginValidation
+
 build: gen
 	./scripts/build-libghostty.sh
-	set -o pipefail; xcodebuild -project Natty.xcodeproj -scheme Natty -configuration Debug -derivedDataPath $(DERIVED_DATA) -clonedSourcePackagesDirPath build/SourcePackages build CODE_SIGN_IDENTITY="$(CODE_SIGN_IDENTITY)" CODE_SIGN_STYLE=Manual -skipPackagePluginValidation | tee /tmp/natty-build.log | tail -8
+	# Wipe Natty products so every make build is a full recompile, not an incremental skip.
+	rm -rf "$(DERIVED_DATA)/Build/Products/Debug/$(APP_BUNDLE)" \
+		"$(DERIVED_DATA)/Build/Intermediates.noindex/Natty.build"
+	set -o pipefail; xcodebuild $(XCODEBUILD_FLAGS) build | tee /tmp/natty-build.log | tail -8
 	if [ "$(CODE_SIGN_IDENTITY)" = "-" ]; then ./scripts/local-codesign.sh "$(CURDIR)/$(APP_BUILT)"; fi
 	./scripts/install-app.sh "$(CURDIR)/$(APP_BUILT)"
 

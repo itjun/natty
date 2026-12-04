@@ -142,19 +142,32 @@ if [[ "$installed_id" != "$BUNDLE_ID" || "$installed_name" != "$APP_NAME" ]]; th
   exit 1
 fi
 
-# Keep Launch Services pointed at /Applications for this app, and drop old build copies
-# that still advertise Ghostty's bundle id. Never unregister the official Ghostty.app.
+# Keep Launch Services pointed at /Applications. Unregister only this build product;
+# a full lsregister -dump scan is one-shot (or NATTY_LSREGISTER_SCAN=1) because it
+# takes tens of seconds and DerivedData copies reappear on every xcodebuild.
 "$LSREGISTER" -u "$SRC" 2>/dev/null || true
-"$LSREGISTER" -dump 2>/dev/null \
-  | sed -nE 's#^path:[[:space:]]+(/.*/(Ghostty|Natty)\.app) \(0x[0-9a-f]+\)$#\1#p' \
-  | sort -u \
-  | while IFS= read -r stale; do
-      if [[ "$stale" == "$DST" || "$stale" == "$GHOSTTY_DST" ]]; then
-        continue
-      fi
-      echo "→ unregistering stale copy: $stale"
-      "$LSREGISTER" -u "$stale" 2>/dev/null || true
-    done
+SCAN_MARKER="${HOME}/Library/Application Support/Natty/lsregister-stale-scan.done"
+should_scan=0
+if [[ "${NATTY_LSREGISTER_SCAN:-}" == "1" ]]; then
+  should_scan=1
+elif [[ ! -f "$SCAN_MARKER" ]]; then
+  should_scan=1
+fi
+if [[ "$should_scan" == 1 ]]; then
+  echo "→ scanning Launch Services for stale Natty/Ghostty build copies"
+  "$LSREGISTER" -dump 2>/dev/null \
+    | sed -nE 's#^path:[[:space:]]+(/.*/(Ghostty|Natty)\.app) \(0x[0-9a-f]+\)$#\1#p' \
+    | sort -u \
+    | while IFS= read -r stale; do
+        if [[ "$stale" == "$DST" || "$stale" == "$GHOSTTY_DST" ]]; then
+          continue
+        fi
+        echo "→ unregistering stale copy: $stale"
+        "$LSREGISTER" -u "$stale" 2>/dev/null || true
+      done
+  mkdir -p "$(dirname "$SCAN_MARKER")"
+  touch "$SCAN_MARKER"
+fi
 "$LSREGISTER" -f "$DST"
 if [[ -d "$GHOSTTY_DST" ]]; then
   "$LSREGISTER" -f "$GHOSTTY_DST" || true
@@ -184,7 +197,10 @@ if [[ "$legacy_installed" == 1 ]]; then
   "$LSREGISTER" -f "$DST"
 fi
 
-resolved="$(osascript -e "POSIX path of (path to application id \"${BUNDLE_ID}\")" 2>/dev/null || true)"
-if [[ "$resolved" != "${DST}/" ]]; then
-  echo "warning: ${BUNDLE_ID} resolves to '${resolved}', expected '${DST}/'" >&2
+# Optional Launch Services path check (osascript is ~3s). Set NATTY_VERIFY_LS_PATH=1 to enable.
+if [[ "${NATTY_VERIFY_LS_PATH:-}" == "1" ]]; then
+  resolved="$(osascript -e "POSIX path of (path to application id \"${BUNDLE_ID}\")" 2>/dev/null || true)"
+  if [[ "$resolved" != "${DST}/" ]]; then
+    echo "warning: ${BUNDLE_ID} resolves to '${resolved}', expected '${DST}/'" >&2
+  fi
 fi
