@@ -10,6 +10,10 @@ enum ShellEscapeTests {
         expect(ShellEscape.escape("$HOME&x;y|z") == "\\$HOME\\&x\\;y\\|z", "expansion and control characters")
         expect(ShellEscape.escape("*?[a]{b}<c>`d`!#\"") == "\\*\\?\\[a\\]\\{b\\}\\<c\\>\\`d\\`\\!\\#\\\"", "globs and the rest")
         expect(ShellEscape.escape("tab\there") == "tab\\\there", "tab")
+        expect(ShellEscape.escape("a\nb") == "a$'\\n'b", "a newline is not Enter")
+        expect(ShellEscape.escape("a\rb") == "a$'\\r'b", "a return is not Enter")
+        expect(ShellEscape.escape("a\u{1b}b") == "a$'\\x1b'b", "escape is not a control sequence")
+        expect(!ShellEscape.escape("a\nb\rc").contains(where: { $0 == "\n" || $0 == "\r" }), "the pasted word stays on one line")
         expect(ShellEscape.escape("中文 文件.md") == "中文\\ 文件.md", "non-ASCII stays as it is")
         expect(
             ShellEscape.dropText(paths: ["/tmp/a b", "/tmp/c"]) == "/tmp/a\\ b /tmp/c",
