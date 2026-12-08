@@ -95,6 +95,17 @@ final class TerminalEventRelay: TerminalSurfaceLifecycleDelegate,
             return
         }
         RemoteShellStatus.shared.report(event, sessionID: sessionID)
+        switch event {
+        case .commandStarted(let text):
+            CommandFollowTracker.shared.noteCommandStarted(sessionID: sessionID, text: text)
+        case .commandFinished(let exitCode):
+            CommandFollowTracker.shared.noteCommandFinished(
+                sessionID: sessionID,
+                text: RemoteShellStatus.shared.states[sessionID]?.lastCommand,
+                exitCode: exitCode)
+        default:
+            break
+        }
     }
 }
 

@@ -198,6 +198,8 @@
     "Connection restored" : {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Connection restored"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "连接已恢复"}}}},
     "Drag into a terminal to run" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Drag into a terminal to run"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "将指令拖入终端即可执行"}}}},
     "Select a command to view its details." : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Select a command to view its details."}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "选择命令，查看完整内容"}}}},
+    "Up Next" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Up Next"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "接着做"}}}},
+    "Try Again" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Try Again"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "再试一次"}}}},
     "Copy Collection Commands" : {
       "localizations" : {
         "en" : {

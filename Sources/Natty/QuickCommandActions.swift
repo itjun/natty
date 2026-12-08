@@ -69,6 +69,9 @@ extension AppModel {
             if let expectedItem, item != expectedItem { throw QuickCommandError.changedTarget }
             guard let directory = item.executionDirectory(in: context) else { throw QuickCommandError.invalidDirectory }
             let request = try QuickCommandRunRequest(item: item, context: context, directory: directory)
+            let deliveredSession = context.sessionID
+            let deliveredID = item.id
+            let deliveredText = item.command
             execution.run(request, perform: { [weak self, weak window] request in
                 guard let self, let window else { throw QuickCommandError.changedTarget }
                 if request.context.host == nil, ExternalOpen.validatedDirectory(request.directory) == nil {
@@ -81,7 +84,14 @@ extension AppModel {
                     MainWindowManager.shared.window(for: owner)?.makeKeyAndOrderFront(nil)
                     SSHTerminalRegistry.focus(tab.sessionID)
                 }
-            }, onSuccess: onSuccess)
+            }, onSuccess: {
+                MainActor.assumeIsolated {
+                    if let deliveredSession {
+                        CommandFollowTracker.shared.didDeliver(commandID: deliveredID, commandText: deliveredText, sessionID: deliveredSession)
+                    }
+                    onSuccess()
+                }
+            })
             return true
         } catch { execution.report(error); return false }
     }
