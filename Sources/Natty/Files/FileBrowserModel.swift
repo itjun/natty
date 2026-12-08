@@ -882,14 +882,14 @@ final class FileWorkspace: ObservableObject {
         }
         guard FileBrowserDialogs.confirmDelete(entries, again: false),
               FileBrowserDialogs.confirmDelete(entries, again: true) else { return }
+        let toast = TransferToast.shared.begin(String(localized: "Deleting…"), in: window)
         Task {
             do {
                 try await column.fileSystem.delete(entries.map(\.path))
-                let toast = TransferToast.shared.begin(String(localized: "Deleting…"), in: window)
                 TransferToast.shared.finish(toast, String(localized: "Deleted"))
                 column.refresh()
             } catch {
-                TransferToast.shared.fail(nil, FileError.notificationMessage(for: error), in: window)
+                TransferToast.shared.fail(toast, FileError.notificationMessage(for: error), in: window)
             }
         }
     }
@@ -897,6 +897,7 @@ final class FileWorkspace: ObservableObject {
     func create(folder: Bool, in column: FileColumn, window: NSWindow?) {
         guard let name = FileBrowserDialogs.askName(folder: folder) else { return }
         let path = FileRules.join(column.directory, name)
+        let toast = TransferToast.shared.begin(String(localized: "Creating…"), in: window)
         Task {
             do {
                 if folder {
@@ -904,12 +905,11 @@ final class FileWorkspace: ObservableObject {
                 } else {
                     try await column.fileSystem.createFile(path)
                 }
-                let toast = TransferToast.shared.begin(String(localized: "Creating…"), in: window)
                 TransferToast.shared.finish(toast, String(localized: "Created"))
                 column.refresh()
                 column.selection = [path]
             } catch {
-                TransferToast.shared.fail(nil, FileError.notificationMessage(for: error), in: window)
+                TransferToast.shared.fail(toast, FileError.notificationMessage(for: error), in: window)
             }
         }
     }
