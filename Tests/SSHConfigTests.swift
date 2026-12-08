@@ -92,6 +92,26 @@ enum SSHConfigTests {
         """.write(to: equals, atomically: true, encoding: .utf8)
         expect(SSHConfig.load(from: equals).hosts.first?.hostName == "from-equals", "Keyword=value form")
 
+        let escapes = root.appendingPathComponent("escapes.conf")
+        try! """
+        Host spaced
+            HostName = spaced.example
+            User my\\ name
+            Port = 2200
+        Host glued
+            HostName pre"mid dle"post
+            User foo#bar
+        Host joined
+            HostName "ab"c
+        """.write(to: escapes, atomically: true, encoding: .utf8)
+        let escaped = Dictionary(uniqueKeysWithValues: SSHConfig.load(from: escapes).hosts.map { ($0.alias, $0) })
+        expect(escaped["spaced"]?.hostName == "spaced.example", "spaces around = are a separator")
+        expect(escaped["spaced"]?.user == "my name", "an unquoted backslash-space is one argument")
+        expect(escaped["spaced"]?.port == "2200", "Port = 2200")
+        expect(escaped["glued"]?.hostName == "premid dlepost", "quotes concatenate with the surrounding text")
+        expect(escaped["glued"]?.user == "foo#bar", "a hash inside an argument is not a comment")
+        expect(escaped["joined"]?.hostName == "abc", "a quote can end in the middle of an argument")
+
         let missing = SSHConfig.load(from: root.appendingPathComponent("missing"))
         expect(missing.failed && missing.hosts.isEmpty, "missing file fails closed")
 

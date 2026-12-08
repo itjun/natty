@@ -271,41 +271,83 @@ enum SSHConfig {
         return files.sorted { $0.path < $1.path }
     }
 
-    /// Splits an ssh_config line. `#` starts a comment. `Keyword=value` is one assignment.
+    /// One config line, the way OpenSSH splits it: `strdelim` for the keyword, then `argv_split`
+    /// for the arguments. `#` ends the line only before the next argument, and one `=` may separate
+    /// the keyword from its value, with or without spaces.
     private static func tokens(in line: String) -> [String] {
-        var result: [String] = []
-        var current = ""
-        var quote: Character?
-        for character in line {
-            if let active = quote {
-                if character == active {
-                    quote = nil
-                } else {
-                    current.append(character)
-                }
-                continue
+        let chars = Array(line)
+        var index = 0
+        func skipSpace() {
+            while index < chars.count, chars[index] == " " || chars[index] == "\t" || chars[index] == "\r" {
+                index += 1
             }
-            if character == "#" { break }
-            if character == "\"" || character == "'" {
-                quote = character
-                continue
-            }
-            if character == "=", result.isEmpty, !current.isEmpty {
-                result.append(current)
-                current = ""
-                continue
-            }
-            if character.isWhitespace {
-                if !current.isEmpty {
-                    result.append(current)
-                    current = ""
-                }
-                continue
-            }
-            current.append(character)
         }
-        if !current.isEmpty { result.append(current) }
-        return result
+        skipSpace()
+        if index >= chars.count || chars[index] == "#" { return [] }
+        let keywordStart = index
+        while index < chars.count {
+            let character = chars[index]
+            if character == " " || character == "\t" || character == "\r" || character == "\n"
+                || character == "\"" || character == "=" { break }
+            index += 1
+        }
+        let keyword = String(chars[keywordStart..<index])
+        guard !keyword.isEmpty else { return [] }
+        let isEndedByEquals = index < chars.count && chars[index] == "="
+        if isEndedByEquals { index += 1 }
+        skipSpace()
+        if !isEndedByEquals, index < chars.count, chars[index] == "=" {
+            index += 1
+            skipSpace()
+        }
+        return [keyword] + SSHConfig.splitArguments(String(chars[index...]))
+    }
+
+    /// OpenSSH `argv_split`: quotes concatenate with the surrounding text, and `\\`, `\"`, `\'`,
+    /// and an unquoted `\ ` drop the backslash. Any other `\x` keeps the backslash.
+    private static func splitArguments(_ text: String) -> [String] {
+        let chars = Array(text)
+        var index = 0
+        var arguments: [String] = []
+        while index < chars.count {
+            if chars[index] == " " || chars[index] == "\t" {
+                index += 1
+                continue
+            }
+            if chars[index] == "#" { break }
+            var quote: Character?
+            var argument = ""
+            while index < chars.count {
+                let character = chars[index]
+                if character == "\\" {
+                    let next = index + 1 < chars.count ? chars[index + 1] : nil
+                    if let next, next == "'" || next == "\"" || next == "\\" || (quote == nil && next == " ") {
+                        argument.append(next)
+                        index += 2
+                        continue
+                    }
+                    argument.append(character)
+                    index += 1
+                    continue
+                }
+                if quote == nil, character == " " || character == "\t" { break }
+                if quote == nil, character == "\"" || character == "'" {
+                    quote = character
+                    index += 1
+                    continue
+                }
+                if character == quote {
+                    quote = nil
+                    index += 1
+                    continue
+                }
+                argument.append(character)
+                index += 1
+            }
+            arguments.append(argument)
+            if index < chars.count, chars[index] == " " || chars[index] == "\t" { index += 1 }
+        }
+        return arguments
     }
 }
 
