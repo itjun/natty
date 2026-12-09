@@ -438,11 +438,9 @@ enum FamilyAppearanceTests {
                     }
                     expect(TerminalThemePreferences.shared.reset(), "restore theme after settings check")
                 }
-                if page != "appearance" {
-                    expect(!accessibilityElements(window).contains {
-                        accessibilityValue($0, "accessibilityRole") as? String == "AXScrollBar"
-                    }, "form pages and sidebar expose no scrollbars: " + page)
-                }
+                expect(!accessibilityElements(window).contains {
+                    accessibilityValue($0, "accessibilityRole") as? String == "AXScrollBar"
+                }, "settings pages and sidebar expose no scrollbars: " + page)
                 if page == "appearance" {
                     expect(!identifiers.contains(where: { $0.hasPrefix("settings.preset.") }),
                            "appearance has no obsolete preset or colored icon picker")

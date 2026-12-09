@@ -213,6 +213,7 @@ struct SettingsView: View {
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
         }
+        .background(ScrollBarAccessibilitySuppressor())
 
         .onAppear {
             GhosttyRuntime.applyTerminalSettings()
@@ -275,6 +276,7 @@ struct SettingsView: View {
                     }
                 }
             }
+            .scrollIndicators(.never)
         }
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .frame(maxHeight: .infinity, alignment: .topLeading)
@@ -306,6 +308,7 @@ struct SettingsView: View {
                                     .frame(maxWidth: .infinity)
                                     .id(page)
                             }
+                            .scrollIndicators(.never)
                             .accessibilityIdentifier("settings.content.\(page.rawValue)")
                             .onChange(of: selectedPage) { _, selected in
                                 if selected == page { proxy.scrollTo(page, anchor: .top) }

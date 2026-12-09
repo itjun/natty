@@ -59,6 +59,7 @@ struct TerminalThemeSettingsPage: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
+                    .scrollIndicators(.never)
                     .onMoveCommand { direction in
                         guard let current = focusedTheme, let index = themes.firstIndex(where: { $0.id == current }) else { return }
                         let offset: Int

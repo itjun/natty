@@ -368,6 +368,42 @@ private final class DesktopWallpaperView: NSView {
     }
 }
 
+/// 滚动条已经从界面上拿掉，辅助功能树里也不再报 AXScrollBar。
+struct ScrollBarAccessibilitySuppressor: NSViewRepresentable {
+    func makeNSView(context: Context) -> Suppressor { Suppressor() }
+    func updateNSView(_ view: Suppressor, context: Context) { view.suppress() }
+
+    final class Suppressor: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            suppress()
+        }
+
+        override func layout() {
+            super.layout()
+            suppress()
+        }
+
+        func suppress() {
+            guard let root = window?.contentView else { return }
+            suppress(in: root)
+        }
+
+        private func suppress(in view: NSView) {
+            if let scroll = view as? NSScrollView {
+                scroll.verticalScroller?.setAccessibilityElement(false)
+                scroll.horizontalScroller?.setAccessibilityElement(false)
+            }
+            if let scroller = view as? NSScroller {
+                scroller.setAccessibilityElement(false)
+            }
+            for child in view.subviews { suppress(in: child) }
+        }
+    }
+}
+
 /// 工作区连续铺满；边界由分栏容器负责，不再叠加卡片外框。
 struct FloatingContentSurface: ViewModifier {
     var showsShadow = true

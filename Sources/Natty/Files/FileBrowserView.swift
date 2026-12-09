@@ -416,6 +416,7 @@ struct FileColumnView: View {
                 }
                 .scrollTargetLayout()
             }
+            .scrollIndicators(.never)
             .scrollContentBackground(.hidden)
             .scrollPosition(id: Binding(
                 get: { column.scrollAnchor },

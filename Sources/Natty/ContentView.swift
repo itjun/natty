@@ -108,6 +108,7 @@ struct RootView: View {
             .ignoresSafeArea()
             .accessibilityHidden(true)
         }
+        .background(ScrollBarAccessibilitySuppressor())
         .onChange(of: appearanceRaw) { _, _ in
             appearanceDriver.reapply()
         }
