@@ -14,6 +14,51 @@ struct SplitShade: Equatable {
     }
 }
 
+/// 分屏压暗。整块铺暗，焦点处挖空，再跟着焦点滑过去。单屏不画。
+struct SplitFocusBackdrop: View {
+    var isSplit: Bool
+    var layout: CGRect
+    var focusedFrame: CGRect?
+    var focusedID: UUID?
+    var recessFill: Color
+    var focusShade: SplitShade
+    var focusLightAnimation: Animation?
+    var cutoutID: String
+    var lightID: String
+
+    var body: some View {
+        if isSplit, let focusedFrame, let focusedID {
+            ZStack(alignment: .topLeading) {
+                ZStack(alignment: .topLeading) {
+                    Rectangle()
+                        .fill(recessFill)
+                        .frame(width: layout.width, height: layout.height)
+                        .position(x: layout.midX, y: layout.midY)
+                    Rectangle()
+                        .fill(Color.black)
+                        .frame(width: focusedFrame.width, height: focusedFrame.height)
+                        .position(x: focusedFrame.midX, y: focusedFrame.midY)
+                        .blendMode(.destinationOut)
+                        .id(cutoutID)
+                        .animation(focusLightAnimation, value: focusedID)
+                }
+                .compositingGroup()
+                if focusShade.opacity > 0 {
+                    Rectangle()
+                        .fill(focusShade.color)
+                        .frame(width: focusedFrame.width, height: focusedFrame.height)
+                        .position(x: focusedFrame.midX, y: focusedFrame.midY)
+                        .id(lightID)
+                        .animation(focusLightAnimation, value: focusedID)
+                }
+            }
+            .zIndex(0.5)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
+    }
+}
+
 struct TerminalCanvas: View {
     static let focusLightDuration: Double = 0.30
     static let focusShadeDuration: Double = 0.24
@@ -68,11 +113,6 @@ struct TerminalCanvas: View {
             return RGBColor(red: 0, green: 0, blue: 0)
         }
         return RGBColor(red: resolved.redComponent, green: resolved.greenComponent, blue: resolved.blueComponent)
-    }
-
-    /// 聚焦层。纯白底不再铺白，纯黑底把焦点抬亮，暖色沿原色提亮，避免被洗白。
-    static func splitFocusLightFill(background: RGBColor, isTransparencyReduced: Bool, isContrastIncreased: Bool) -> Color {
-        TerminalCanvas.splitFocusShade(background: background, isTransparencyReduced: isTransparencyReduced, isContrastIncreased: isContrastIncreased).color
     }
 
     /// 非焦点压暗。纯黑压不下去时留空，纯白则加重压暗，暖色沿原色变深。
@@ -154,7 +194,7 @@ struct TerminalCanvas: View {
             let paneChrome = themedPaneChrome(theme)
             let paneBackground = TerminalCanvas.splitBackgroundRGB(paneChrome.background)
             let isContrastIncreased = contrast == .increased
-            let focusFill = TerminalCanvas.splitFocusLightFill(
+            let focusShade = TerminalCanvas.splitFocusShade(
                 background: paneBackground, isTransparencyReduced: isTransparencyReduced, isContrastIncreased: isContrastIncreased)
             let recessFill = TerminalCanvas.splitRecessFill(
                 background: paneBackground, isTransparencyReduced: isTransparencyReduced, isContrastIncreased: isContrastIncreased)
@@ -168,35 +208,17 @@ struct TerminalCanvas: View {
             let _ = dropRelay.sync(frames: frames, model: model, window: window)
             ZStack(alignment: .topLeading) {
                 Color.clear
-                if isSplit {
-                    // 非焦点伴随终端的柔和暗部，切换焦点时平滑淡入淡出，不改各分屏尺寸。
-                    ForEach(model.tabs.filter { frames[$0.id] != nil }) { tab in
-                        if let frame = frames[tab.id] {
-                            let isFocused = focusedTabID == tab.id
-                            Rectangle()
-                                .fill(recessFill)
-                                .opacity(isFocused ? 0 : 1)
-                                .frame(width: frame.width, height: frame.height)
-                                .position(x: frame.midX, y: frame.midY)
-                                .animation(focusShadeAnimation, value: focusedTabID)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                                .zIndex(0.4)
-                        }
-                    }
-                    // 单块聚焦光影平面，切换焦点时直接滑移到目标终端区域，无边框无圆角。
-                    if let focusedFrame {
-                        Rectangle()
-                            .fill(focusFill)
-                            .frame(width: focusedFrame.width, height: focusedFrame.height)
-                            .position(x: focusedFrame.midX, y: focusedFrame.midY)
-                            .id("terminal.splitFocusLight")
-                            .animation(focusLightAnimation, value: focusedTabID)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                            .zIndex(0.6)
-                    }
-                }
+                SplitFocusBackdrop(
+                    isSplit: isSplit,
+                    layout: layout,
+                    focusedFrame: focusedFrame,
+                    focusedID: focusedTabID,
+                    recessFill: recessFill,
+                    focusShade: focusShade,
+                    focusLightAnimation: focusLightAnimation,
+                    cutoutID: "terminal.splitFocusCutout",
+                    lightID: "terminal.splitFocusLight"
+                )
                 ForEach(ownTabs) { tab in
                     let content = frames[tab.id].map { Self.terminalContentFrame($0, isFloating: isShellTransparent, accessoryHeight: findBarInset(tab)) }
                     let drawn = content ?? lastContentFrame[tab.id] ?? fallbackContent

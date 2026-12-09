@@ -75,38 +75,22 @@ private struct FilePairGrid: View {
             let focusShadeAnimation = TerminalCanvas.focusShadeAnimation(animated: canAnimateFocus)
             let paneBackground = TerminalCanvas.splitBackgroundRGB(chrome.background)
             let isContrastIncreased = contrast == .increased
-            let focusFill = TerminalCanvas.splitFocusLightFill(
+            let focusShade = TerminalCanvas.splitFocusShade(
                 background: paneBackground, isTransparencyReduced: isTransparencyReduced, isContrastIncreased: isContrastIncreased)
             let recessFill = TerminalCanvas.splitRecessFill(
                 background: paneBackground, isTransparencyReduced: isTransparencyReduced, isContrastIncreased: isContrastIncreased)
             ZStack(alignment: .topLeading) {
-                if isSplit, focusedFrame != nil {
-                    // 与终端分屏同一套：未选中栏压暗，一块高亮滑到当前栏。
-                    ForEach(workspace.groupIDs, id: \.self) { id in
-                        if let frame = frames[id] {
-                            Rectangle()
-                                .fill(recessFill)
-                                .opacity(focusedID == id ? 0 : 1)
-                                .frame(width: frame.width, height: frame.height)
-                                .position(x: frame.midX, y: frame.midY)
-                                .animation(focusShadeAnimation, value: focusedID)
-                                .allowsHitTesting(false)
-                                .accessibilityHidden(true)
-                                .zIndex(0.4)
-                        }
-                    }
-                    if let focusedFrame {
-                        Rectangle()
-                            .fill(focusFill)
-                            .frame(width: focusedFrame.width, height: focusedFrame.height)
-                            .position(x: focusedFrame.midX, y: focusedFrame.midY)
-                            .id("files.splitFocusLight")
-                            .animation(focusLightAnimation, value: focusedID)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                            .zIndex(0.6)
-                    }
-                }
+                SplitFocusBackdrop(
+                    isSplit: isSplit,
+                    layout: rect,
+                    focusedFrame: focusedFrame,
+                    focusedID: focusedID,
+                    recessFill: recessFill,
+                    focusShade: focusShade,
+                    focusLightAnimation: focusLightAnimation,
+                    cutoutID: "files.splitFocusCutout",
+                    lightID: "files.splitFocusLight"
+                )
                 ForEach(workspace.groupIDs, id: \.self) { id in
                     if let frame = frames[id] {
                         FileEndpointWithPreview(workspace: workspace, groupID: id, model: model, window: window,

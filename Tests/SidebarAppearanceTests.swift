@@ -90,6 +90,7 @@ import SwiftUI
             }
         }
         checkSplitShade()
+        checkSplitFocusCutout()
         defaults.set("system", forKey: TerminalAppearance.storageKey)
         driver.reapply()
         SidebarAppearanceTests.expect(driver.isDark == TerminalAppearance.systemIsDark, "follow system appearance")
@@ -143,6 +144,57 @@ import SwiftUI
                "普通深色主题保持原来的提亮和压暗")
         expect(abs(lightFocus.opacity - 0.46) < 0.001 && abs(lightRecess.opacity - 0.036) < 0.001,
                "普通浅色主题保持原来的提亮和压暗")
+    }
+
+    /// 挖空滑移：聚焦区露出底色，其余分屏压暗，分屏以外不铺；不能滑移时动画为空。
+    @MainActor static func checkSplitFocusCutout() {
+        let canvas = CGSize(width: 80, height: 40)
+        let layout = CGRect(x: 0, y: 0, width: 60, height: 40)
+        let focused = CGRect(x: 0, y: 0, width: 30, height: 40)
+        let recess = SplitShade(red: 0, green: 0, blue: 0, opacity: 0.5)
+        let plain = cutoutImage(canvas: canvas, layout: layout, focused: focused, isSplit: true,
+            recess: recess, light: SplitShade(red: 1, green: 1, blue: 1, opacity: 0), background: .white)
+        let hole = pixel(plain, canvas: canvas, x: 15, y: 20)
+        let dimmed = pixel(plain, canvas: canvas, x: 45, y: 20)
+        let aside = pixel(plain, canvas: canvas, x: 70, y: 20)
+        expect(hole.redComponent > 0.92 && hole.alphaComponent > 0.95, "挖空后的聚焦区保持底色，不另铺白")
+        expect(dimmed.redComponent < hole.redComponent - 0.25, "未聚焦分屏被整块压暗")
+        expect(aside.redComponent > 0.92, "压暗层停在分屏区域，不盖住右侧命令栏")
+        let single = cutoutImage(canvas: canvas, layout: layout, focused: focused, isSplit: false,
+            recess: recess, light: SplitShade(red: 1, green: 1, blue: 1, opacity: 0), background: .white)
+        expect(pixel(single, canvas: canvas, x: 45, y: 20).redComponent > 0.92, "单屏不渲染压暗层")
+        let lit = cutoutImage(canvas: canvas, layout: layout, focused: focused, isSplit: true,
+            recess: recess, light: SplitShade(red: 1, green: 1, blue: 1, opacity: 0.5), background: Color(white: 0.2))
+        let litHole = pixel(lit, canvas: canvas, x: 15, y: 20)
+        let litDim = pixel(lit, canvas: canvas, x: 45, y: 20)
+        expect(litHole.redComponent > litDim.redComponent + 0.2, "提亮层与挖空对齐，焦点比压暗区更亮")
+        let signature = "v(a+b)"
+        expect(TerminalCanvas.focusLightAnimation(animated: PaneLayout.animatesFocusSlide(
+            previousSignature: signature, signature: signature, isSplit: true, isDragging: true, isMotionReduced: false)) == nil,
+            "拖动分隔线时挖空不滑移")
+        expect(TerminalCanvas.focusLightAnimation(animated: PaneLayout.animatesFocusSlide(
+            previousSignature: signature, signature: signature, isSplit: true, isDragging: false, isMotionReduced: false)) != nil
+            && TerminalCanvas.focusLightDuration == 0.30,
+            "只改焦点时挖空按 0.30 秒光影曲线滑移")
+    }
+
+    @MainActor static func cutoutImage(canvas: CGSize, layout: CGRect, focused: CGRect, isSplit: Bool, recess: SplitShade, light: SplitShade, background: Color) -> NSBitmapImageRep {
+        let root = SplitFocusBackdrop(
+            isSplit: isSplit, layout: layout, focusedFrame: focused, focusedID: UUID(),
+            recessFill: recess.color, focusShade: light, focusLightAnimation: nil,
+            cutoutID: "test.splitFocusCutout", lightID: "test.splitFocusLight"
+        )
+        .frame(width: canvas.width, height: canvas.height)
+        .background(background)
+        let renderer = ImageRenderer(content: root)
+        renderer.scale = 1
+        return NSBitmapImageRep(cgImage: renderer.cgImage!)
+    }
+
+    @MainActor static func pixel(_ bitmap: NSBitmapImageRep, canvas: CGSize, x: CGFloat, y: CGFloat) -> NSColor {
+        let px = min(bitmap.pixelsWide - 1, max(0, Int(x / canvas.width * CGFloat(bitmap.pixelsWide))))
+        let py = min(bitmap.pixelsHigh - 1, max(0, Int(y / canvas.height * CGFloat(bitmap.pixelsHigh))))
+        return bitmap.colorAt(x: px, y: py)!.usingColorSpace(.sRGB)!
     }
 
     @MainActor static func checkSidebarSeam(in root: NSView, split: NSSplitView) {
