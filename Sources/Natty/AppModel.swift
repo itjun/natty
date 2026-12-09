@@ -1651,7 +1651,6 @@ final class AppModel: ObservableObject {
         TerminalActivity.shared.forget(sessionID: tabs[index].sessionID)
         TerminalProgress.shared.forget(sessionID: tabs[index].sessionID)
         RemoteShellStatus.shared.forget(sessionID: tabs[index].sessionID)
-        CommandFollowTracker.shared.forget(sessionID: tabs[index].sessionID)
         SSHTerminalRegistry.destroy(tabs[index].sessionID)
         commandSidebars[id] = nil
         commandExecutions[id] = nil

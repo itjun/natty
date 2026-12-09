@@ -15,7 +15,6 @@ struct QuickCommandSidebar: View {
     let targetTitle: String?
     @ObservedObject private var store = QuickCommandStore.shared
     @ObservedObject private var execution: QuickCommandSidebarExecution
-    @ObservedObject private var follow = CommandFollowTracker.shared
     @Environment(\.windowChrome) private var chrome
     @State private var copiedCommandID: UUID?
     @FocusState private var isListFocused: Bool
@@ -66,7 +65,6 @@ struct QuickCommandSidebar: View {
                     .fixedSize(horizontal: false, vertical: true).padding(12)
                     .accessibilityIdentifier("quickCommands.error." + tabID.uuidString)
             }
-            continuationCue
             ScrollViewReader { proxy in
             ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: Self.listSpacing) {
@@ -112,15 +110,6 @@ struct QuickCommandSidebar: View {
             if let selectedCommandID, ids.contains(selectedCommandID) { return }
             selectedCommandID = ids.first
         }
-        .onChange(of: follow.revision) { _, _ in
-            guard context.sessionID == follow.lastEventSessionID else { return }
-            let visible = commands.map(\.id)
-            let outcome = context.sessionID.flatMap { follow.outcome(for: $0) }
-            let suggestion = follow.suggestion(sessionID: context.sessionID, visibleIDs: visible)
-            if let id = CommandFollow.selectionAfterFinish(current: selectedCommandID, outcome: outcome, suggestion: suggestion) {
-                selectedCommandID = id
-            }
-        }
         .onChange(of: context.sessionID) { _, _ in execution.error = nil }
         .task(id: copiedCommandID) {
             guard copiedCommandID != nil else { return }
@@ -161,29 +150,6 @@ struct QuickCommandSidebar: View {
         focusTerminal()
         CommandClipboard.copy(item.command)
         copiedCommandID = item.id
-    }
-
-    @ViewBuilder private var continuationCue: some View {
-        if let sessionID = context.sessionID,
-           let suggestion = follow.suggestion(sessionID: sessionID, visibleIDs: commands.map(\.id)),
-           let item = commands.first(where: { $0.id == suggestion.commandID }) {
-            Button { selectCommand(item) } label: {
-                HStack(spacing: 6) {
-                    Text(suggestion.reason == .retry ? "Try Again" : "Up Next")
-                        .foregroundStyle(chrome.secondary)
-                    Text(verbatim: item.alias).lineLimit(1).truncationMode(.tail)
-                    Spacer(minLength: 0)
-                }
-                .font(Theme.Font.rowMeta)
-                .padding(.horizontal, 12)
-                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(FamilyButtonStyle())
-            .accessibilityIdentifier("quickCommands.continue." + tabID.uuidString)
-            .accessibilityLabel(Text(suggestion.reason == .retry ? "Try Again" : "Up Next"))
-            .accessibilityValue(Text(verbatim: item.alias))
-        }
     }
 
     private func selectCommand(_ item: QuickCommand) {

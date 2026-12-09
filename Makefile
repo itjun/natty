@@ -114,8 +114,6 @@ test: test-release-signing test-ssh-configuration test-command-transparency test
 	NATTY_REMOTE_INTEGRATION_TEST=1 python3 scripts/test-quick-command-bridge.py
 	swiftc -parse-as-library -o /tmp/natty-quick-command-tests Sources/Natty/QuickCommand.swift Sources/Natty/LegacyDefaultsMigration.swift Sources/Natty/QuickCommandStore.swift Sources/Natty/WorkspacePresentation.swift Tests/QuickCommandTests.swift
 	/tmp/natty-quick-command-tests
-	swiftc -parse-as-library -o /tmp/natty-command-follow-tests Sources/Natty/CommandFollow.swift Tests/CommandFollowTests.swift
-	/tmp/natty-command-follow-tests
 	python3 scripts/test-quick-command-bridge.py
 	python3 scripts/test-quick-command-startup.py
 	swiftc -parse-as-library -o /tmp/natty-command-literal-editor-test Sources/Natty/CommandLiteralEditor.swift Tests/CommandLiteralEditorTests.swift
