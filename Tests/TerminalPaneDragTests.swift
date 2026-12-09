@@ -225,7 +225,7 @@ import SwiftUI
         try await gesture(from: title, to: nil)
         try Self.check(window.selectedTabID == ids[3], "Clicking pane title text still focuses its terminal")
         let beforeSecondMove = model.workspaces
-        try await gesture(from: title, to: point(ids[1], x: relay.frames[ids[1]]!.width / 2, y: 12))
+        try await gesture(from: titleCenter(ids[3]), to: point(ids[1], x: relay.frames[ids[1]]!.width / 2, y: 12))
         try Self.check(model.workspaces != beforeSecondMove && relay.frames[ids[3]]!.maxY <= relay.frames[ids[1]]!.minY + 1,
             "Dragging title text to a top edge places the terminal above its target")
         let beforeSelfDrop = model.workspaces
