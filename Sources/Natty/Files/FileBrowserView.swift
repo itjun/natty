@@ -399,7 +399,7 @@ struct FileColumnView: View {
         let shown = column.shown
         let keyboardPath = workspace.focusedColumn === column ? column.focusedSelectionPath : nil
         return ScrollViewReader { proxy in
-            ScrollView(showsIndicators: chrome.isSystem) {
+            ScrollView(showsIndicators: false) {
                 LazyVStack(spacing: 0) {
                     if !column.loading && column.error == nil && !column.directory.isEmpty && shown.isEmpty {
                         Text(verbatim: emptyText)
@@ -416,6 +416,7 @@ struct FileColumnView: View {
                 }
                 .scrollTargetLayout()
             }
+            .scrollContentBackground(.hidden)
             .scrollPosition(id: Binding(
                 get: { column.scrollAnchor },
                 set: { anchor in

@@ -47,8 +47,11 @@ private struct FilePairGrid: View {
     @ObservedObject var tabDrag: FileTabDragTracker
     @Environment(\.windowChrome) private var chrome
     @Environment(\.workspaceTitlebarLeadingInset) private var titlebarLeadingInset
+    @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @State private var ratioDrag: (id: UUID, start: CGFloat)?
     @State private var hoveredDividerID: UUID?
+    /// 上一帧还在的分屏。成员没变时才滑移高亮，新开或收起一栏时直接出现。
+    @State private var focusLayoutKey = ""
 
     var body: some View {
         GeometryReader { geometry in
@@ -56,17 +59,54 @@ private struct FilePairGrid: View {
             let rect = CGRect(origin: .zero, size: geometry.size)
             let layout = workspace.visibleLayout
             let frames = ShellLayout.paneFrames(of: layout, in: rect)
+            let isSplit = frames.count > 1
+            let focusedID = workspace.focusedGroupID
+            let focusedFrame = frames[focusedID]
+            let layoutKey = frames.keys.map(\.uuidString).sorted().joined(separator: "|")
+            let canAnimateFocus = isSplit && !focusLayoutKey.isEmpty && focusLayoutKey == layoutKey
+                && ratioDrag == nil && !isMotionReduced
+            let focusLightAnimation = TerminalCanvas.focusLightAnimation(animated: canAnimateFocus)
+            let focusShadeAnimation = TerminalCanvas.focusShadeAnimation(animated: canAnimateFocus)
             ZStack(alignment: .topLeading) {
+                if isSplit, focusedFrame != nil {
+                    // 与终端分屏同一套：未选中栏压暗，一块高亮滑到当前栏。
+                    ForEach(workspace.groupIDs, id: \.self) { id in
+                        if let frame = frames[id] {
+                            Rectangle()
+                                .fill(TerminalCanvas.splitRecessFill(isDark: chrome.isDark))
+                                .opacity(focusedID == id ? 0 : 1)
+                                .frame(width: frame.width, height: frame.height)
+                                .position(x: frame.midX, y: frame.midY)
+                                .animation(focusShadeAnimation, value: focusedID)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                                .zIndex(0.4)
+                        }
+                    }
+                    if let focusedFrame {
+                        Rectangle()
+                            .fill(TerminalCanvas.splitFocusLightFill(isDark: chrome.isDark))
+                            .frame(width: focusedFrame.width, height: focusedFrame.height)
+                            .position(x: focusedFrame.midX, y: focusedFrame.midY)
+                            .id("files.splitFocusLight")
+                            .animation(focusLightAnimation, value: focusedID)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                            .zIndex(0.6)
+                    }
+                }
                 ForEach(workspace.groupIDs, id: \.self) { id in
                     if let frame = frames[id] {
                         FileEndpointWithPreview(workspace: workspace, groupID: id, model: model, window: window,
                             relay: relay, tabDrag: tabDrag, width: max(0, frame.width - panelInset * 2),
-                            isPreviewEqualSplitByDefault: frames.count == 1)
+                            isPreviewEqualSplitByDefault: frames.count == 1,
+                            isDimmed: isSplit && focusedID != id, shadeAnimation: focusShadeAnimation)
                             .environment(\.workspaceTitlebarLeadingInset, frame.minX < 1 && frame.minY < 1 ? titlebarLeadingInset : 0)
                             .padding(.horizontal, panelInset)
                             .frame(width: frame.width, height: frame.height, alignment: .topLeading)
                             .clipped()
                             .offset(x: frame.minX, y: frame.minY)
+                            .zIndex(1)
                     }
                 }
                 ForEach(PaneLayout.dividers(of: layout, in: rect)) { divider in
@@ -83,6 +123,9 @@ private struct FilePairGrid: View {
                         .zIndex(5)
                 }
             }
+            .frame(width: geometry.size.width, height: geometry.size.height)
+            .onAppear { focusLayoutKey = layoutKey }
+            .onChange(of: layoutKey) { _, key in focusLayoutKey = key }
         }
     }
 
@@ -126,6 +169,8 @@ private struct FileEndpointWithPreview: View {
     @ObservedObject var tabDrag: FileTabDragTracker
     var width: CGFloat
     var isPreviewEqualSplitByDefault: Bool
+    var isDimmed = false
+    var shadeAnimation: Animation? = nil
     var showsHeader = true
     @Environment(\.windowChrome) private var chrome
     @State private var previewWidth = WorkspacePreviewLayout.defaultWidth
@@ -142,10 +187,12 @@ private struct FileEndpointWithPreview: View {
         let listWidth = max(0, width - cardWidth)
         HStack(spacing: 0) {
             FileEndpointPanel(workspace: workspace, groupID: groupID, model: model, window: window,
-                              relay: relay, tabDrag: tabDrag, width: listWidth, showsHeader: showsHeader)
+                              relay: relay, tabDrag: tabDrag, width: listWidth, showsHeader: showsHeader,
+                              isDimmed: isDimmed, shadeAnimation: shadeAnimation)
                 .frame(width: listWidth, alignment: .leading)
             if let column, isPreviewOpen, cardWidth > 0 {
-                TextPreviewDrawer(column: column, onClose: { column.preview = nil }, isWorkspaceCard: true)
+                TextPreviewDrawer(column: column, onClose: { column.preview = nil }, isWorkspaceCard: true,
+                                  isDimmed: isDimmed, shadeAnimation: shadeAnimation)
                     .id(column.id)
                     .frame(width: cardWidth)
                     .modifier(FloatingContentSurface())
@@ -186,6 +233,8 @@ private struct FileEndpointPanel: View {
     @ObservedObject var tabDrag: FileTabDragTracker
     var width: CGFloat
     var showsHeader = true
+    var isDimmed = false
+    var shadeAnimation: Animation? = nil
     @Environment(\.windowChrome) private var parentChrome
     @Environment(\.isShellTransparent) private var isShellTransparent
 
@@ -202,6 +251,8 @@ private struct FileEndpointPanel: View {
                     FileColumnHeader(workspace: workspace, column: column, width: width) {
                         FileEndpointTitle(workspace: workspace, column: column)
                     }
+                    .opacity(isDimmed ? TerminalCanvas.unfocusedHeaderOpacity : 1)
+                    .animation(shadeAnimation, value: isDimmed)
                 }
                 FileColumnView(workspace: workspace, column: column).id(column.id)
                     .onChange(of: column.id, initial: true) { workspace.loadIfNeeded(column) }

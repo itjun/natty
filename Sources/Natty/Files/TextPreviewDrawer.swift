@@ -7,6 +7,8 @@ struct TextPreviewDrawer: View {
     var onClose: (() -> Void)? = nil
     var isWorkspaceCard = false
     var showsHeader = true
+    var isDimmed = false
+    var shadeAnimation: Animation? = nil
     var externalFindRequest = 0
     @Environment(\.windowChrome) private var chrome
     @State private var converting = false
@@ -73,6 +75,8 @@ struct TextPreviewDrawer: View {
         .padding(.horizontal, Theme.Space.m)
         .frame(height: FileBrowserLayout.toolbarHeight)
         .background(Color.clear)
+        .opacity(isDimmed ? TerminalCanvas.unfocusedHeaderOpacity : 1)
+        .animation(shadeAnimation, value: isDimmed)
     }
 
     @ViewBuilder private func content(_ preview: FileColumn.Preview) -> some View {
