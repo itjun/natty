@@ -834,7 +834,7 @@ private struct FilesSidebar: View {
         VStack(spacing: 0) {
             ViewThatFits(in: .vertical) {
                 openedTabs
-                ScrollView { openedTabs }
+                ScrollView(showsIndicators: false) { openedTabs }
             }
             .layoutPriority(1)
             PinnedLocationsSidebar(workspace: workspace, dragArea: dragArea) { model.focusFiles(in: window) }

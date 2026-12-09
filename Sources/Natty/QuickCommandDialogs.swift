@@ -74,7 +74,7 @@ struct QuickCommandEditor: View {
                         .frame(height: ShellLayout.compactHeaderHeight)
                         .padding(.horizontal, Theme.Space.l)
                         .background(WindowDragArea())
-                    ScrollView {
+                    ScrollView(showsIndicators: false) {
                         VStack(alignment: .leading, spacing: Theme.Space.m) {
                             editorFields
                             Divider()
@@ -86,7 +86,7 @@ struct QuickCommandEditor: View {
                 .foregroundStyle(chrome.text)
             } else {
                 CommandDialog(title: title, close: close) {
-                    ScrollView { editorFields }
+                    ScrollView(showsIndicators: false) { editorFields }
                 } actions: { editorActions }
             }
         }

@@ -37,7 +37,7 @@ struct QuickCommandPreviewContent: View {
             }
             .padding(.trailing, SheetLayout.commandPreviewCodeInset)
             HStack(alignment: .top, spacing: SheetLayout.commandPreviewCodeSpacing) {
-                ScrollView([.horizontal, .vertical]) {
+                ScrollView([.horizontal, .vertical], showsIndicators: false) {
                     Text(verbatim: item.command).font(.system(size: 13, design: .monospaced))
                         .textSelection(.enabled).fixedSize(horizontal: true, vertical: true)
                         .frame(minHeight: SidebarLayout.iconButtonSize, alignment: .leading)

@@ -100,7 +100,7 @@ struct QuickCommandRemoteFolderPicker: View {
         if selection != nil {
             let paths = columnPaths
             ScrollViewReader { proxy in
-                ScrollView(.horizontal) {
+                ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 0) {
                         ForEach(paths.indices, id: \.self) { index in
                             let path = paths[index]
@@ -138,7 +138,7 @@ struct QuickCommandRemoteFolderPicker: View {
                     Text("No Folders").font(Theme.Font.rowMeta).foregroundStyle(chrome.secondary)
                 } else {
                     ScrollViewReader { proxy in
-                        ScrollView {
+                        ScrollView(showsIndicators: false) {
                             LazyVStack(spacing: 2) {
                                 ForEach(folders) { entry in
                                     folderRow(entry, highlighted: entry.path == highlighted).id(entry.path)

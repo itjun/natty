@@ -356,7 +356,7 @@ struct QuickCommandLibraryView: View {
             .padding(.horizontal, Theme.Space.l)
             .padding(.top, isWorkspace ? 0 : Theme.Space.l)
 
-            ScrollView {
+            ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: Theme.Space.l) {
                     QuickCommandCodeBlock(command: item.command)
                     if !parameters.isEmpty {

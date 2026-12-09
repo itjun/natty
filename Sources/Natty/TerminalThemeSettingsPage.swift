@@ -36,7 +36,7 @@ struct TerminalThemeSettingsPage: View {
                         .accessibilityIdentifier("themes.error")
                 }
                 ScrollViewReader { proxy in
-                    ScrollView {
+                    ScrollView(showsIndicators: false) {
                         if themes.isEmpty {
                             VStack(spacing: Theme.Space.m) {
                                 Text("No matching themes")

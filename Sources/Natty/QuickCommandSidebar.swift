@@ -68,7 +68,7 @@ struct QuickCommandSidebar: View {
             }
             continuationCue
             ScrollViewReader { proxy in
-            ScrollView {
+            ScrollView(showsIndicators: false) {
                 LazyVStack(alignment: .leading, spacing: Self.listSpacing) {
                     ForEach(Array(commands.enumerated()), id: \.element.id) { index, item in
                         commandRow(item, number: index + 1).id(item.id)
@@ -206,7 +206,7 @@ struct QuickCommandSidebar: View {
                 // 仅滚动长命令的正文，代码块右下角的拷贝按钮始终可见。
                 ViewThatFits(in: .vertical) {
                     commandText(item)
-                    ScrollView { commandText(item) }
+                    ScrollView(showsIndicators: false) { commandText(item) }
                 }
                 .frame(maxWidth: .infinity)
                 .id(item.id)
