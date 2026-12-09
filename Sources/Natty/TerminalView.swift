@@ -1570,6 +1570,7 @@ final class TerminalHostView: NSView {
     /// necessarily updated every other pane's representable.
     var canFocus: () -> Bool = { true }
     private var isFocusTarget = false
+    private var isSplitPane = false
     private var focusPending = false
     private var focusScheduled = false
     private var isDividerResizing = false
@@ -1610,6 +1611,12 @@ final class TerminalHostView: NSView {
         CATransaction.commit()
     }
 
+    func setSplitPane(_ split: Bool) {
+        guard isSplitPane != split else { return }
+        isSplitPane = split
+        applyTerminalEmphasis()
+    }
+
     func setFocusTarget(_ selected: Bool, requestKeyboardFocus: Bool = true) {
         if !selected || !requestKeyboardFocus { focusPending = false }
         else if !isFocusTarget { focusPending = true }
@@ -1619,9 +1626,19 @@ final class TerminalHostView: NSView {
     }
 
     private func applyTerminalEmphasis() {
-        // 终端文字始终不透明，焦点由光标和会话选中态提示。
+        // 单屏始终保持完全清晰；多屏时非焦点伴随终端轻微退后，突出主终端。
+        let targetAlpha: CGFloat = (isSplitPane && !isFocusTarget) ? 0.80 : 1
+        let isReduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         for terminal in subviews.compactMap({ $0 as? SSHTerminalNSView }) {
-            terminal.alphaValue = 1
+            if abs(terminal.alphaValue - targetAlpha) < 0.005 { continue }
+            if isReduced || window == nil {
+                terminal.alphaValue = targetAlpha
+            } else {
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = 0.22
+                    terminal.animator().alphaValue = targetAlpha
+                }
+            }
         }
     }
 
@@ -1759,6 +1776,7 @@ struct SSHTerminalView: NSViewRepresentable {
     var isPresented: Bool = true
     /// Selection is an ongoing focus intent, including views mounted after the open action.
     var isSelected: Bool = true
+    var isSplitPane: Bool = false
     var canFocus: () -> Bool = { true }
     /// Asked once when the process first starts. Its text goes to the pty, where it waits
     /// until the shell reads it, as if typed ahead.
@@ -1811,6 +1829,7 @@ struct SSHTerminalView: NSViewRepresentable {
         container.sessionID = sessionID
         container.canFocus = canFocus
         container.setPresented(isPresented)
+        container.setSplitPane(isSplitPane)
         container.setFocusTarget(isSelected && isPresented)
         guard let terminal = SSHTerminalRegistry.view(for: sessionID, make: { makeTerminal() }) else {
             return container
@@ -1825,6 +1844,7 @@ struct SSHTerminalView: NSViewRepresentable {
     func updateNSView(_ container: TerminalHostView, context: Context) {
         container.canFocus = canFocus
         container.setPresented(isPresented)
+        container.setSplitPane(isSplitPane)
         container.setFocusTarget(isSelected && isPresented)
         guard let terminal = SSHTerminalRegistry.view(for: sessionID, make: { makeTerminal() }) else {
             return

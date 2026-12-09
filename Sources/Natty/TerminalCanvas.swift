@@ -3,9 +3,25 @@ import QuartzCore
 import SwiftUI
 
 struct TerminalCanvas: View {
+    static let focusLightDuration: Double = 0.30
+    static let focusShadeDuration: Double = 0.24
+    /// 分屏里未选中标题的不透明度。文件栏沿用同一数值。
+    static let unfocusedHeaderOpacity: Double = 0.65
+
+    static func focusLightAnimation(animated: Bool) -> Animation? {
+        guard animated else { return nil }
+        return .timingCurve(0.22, 1, 0.36, 1, duration: focusLightDuration)
+    }
+
+    static func focusShadeAnimation(animated: Bool) -> Animation? {
+        guard animated else { return nil }
+        return .easeInOut(duration: focusShadeDuration)
+    }
+
     @Environment(\.windowChrome) private var chrome
     @Environment(\.isShellTransparent) private var isShellTransparent
     @Environment(\.workspaceTitlebarLeadingInset) private var titlebarLeadingInset
+    @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @ObservedObject var model: AppModel
     @ObservedObject var window: WindowState
     @ObservedObject private var themePreferences = TerminalThemePreferences.shared
@@ -19,12 +35,24 @@ struct TerminalCanvas: View {
     /// Last on-screen content rect per tab. Hidden tabs keep this size/position so Ghostty
     /// does not resize the PTY to 1×1 (which reflows scrollback and jumps the cursor).
     @State private var lastContentFrame: [UUID: CGRect] = [:]
+    @State private var lastPanelID: UUID?
 
     /// 所有终端各有一条标题；搜索栏另行预留，通知浮在终端中央。
     static func headerHeight(for frame: CGRect, isFloating: Bool = false) -> CGFloat { ShellLayout.compactHeaderHeight }
 
+    /// 多分屏聚焦平滑滑移的光影底色（零圆角、零边框、零阴影）。单屏时不叠加此层。
+    static func splitFocusLightFill(isDark: Bool) -> Color {
+        isDark ? Color.white.opacity(0.055) : Color.white.opacity(0.46)
+    }
+
+    /// 多分屏非焦点伴随终端的柔和压暗遮罩（零圆角、零边框、零阴影）。单屏时不叠加此层。
+    static func splitRecessFill(isDark: Bool) -> Color {
+        isDark ? Color.black.opacity(0.24) : Color.black.opacity(0.036)
+    }
+
     var body: some View {
         GeometryReader { geo in
+            let currentPanelID = model.selectedPanel(in: window)?.id
             let root = model.displayRoot(in: window).map { root in
                 ratioDrag.map { PaneLayout.setRatio($0.split, to: $0.ratio, in: root) } ?? root
             }
@@ -40,6 +68,14 @@ struct TerminalCanvas: View {
             let frames = Self.paneFrames(root, zoomed: zoomed, in: layout)
             let dividers = Self.paneDividers(root, zoomed: zoomed, in: layout)
             let isSplit = frames.count > 1
+            let isSamePanel = currentPanelID != nil && currentPanelID == lastPanelID
+            let focusedTabID = window.section == .terminals ? window.selectedTabID : nil
+            let focusedFrame = focusedTabID.flatMap { frames[$0] }
+            let canAnimateFocusLight = isSplit && isSamePanel && ratioDrag == nil && commandWidthDrag == nil && !isMotionReduced
+            let focusLightAnimation = Self.focusLightAnimation(animated: canAnimateFocusLight)
+            let focusShadeAnimation = Self.focusShadeAnimation(animated: canAnimateFocusLight)
+            let theme = TerminalThemePreferences.selected(isDark: interfaceIsDark)
+            let paneChrome = themedPaneChrome(theme)
             let paneHeaderHeight = Self.headerHeight(for: layout)
             let fallbackContent = Self.contentFrame(layout, headerHeight: 0)
             // Only this window's terminals get a view here. A terminal shown in another window
@@ -50,12 +86,38 @@ struct TerminalCanvas: View {
             let _ = dropRelay.sync(frames: frames, model: model, window: window)
             ZStack(alignment: .topLeading) {
                 Color.clear
+                if isSplit {
+                    // 非焦点伴随终端的柔和暗部，切换焦点时平滑淡入淡出，不改各分屏尺寸。
+                    ForEach(model.tabs.filter { frames[$0.id] != nil }) { tab in
+                        if let frame = frames[tab.id] {
+                            let isFocused = focusedTabID == tab.id
+                            Rectangle()
+                                .fill(TerminalCanvas.splitRecessFill(isDark: paneChrome.isDark))
+                                .opacity(isFocused ? 0 : 1)
+                                .frame(width: frame.width, height: frame.height)
+                                .position(x: frame.midX, y: frame.midY)
+                                .animation(focusShadeAnimation, value: focusedTabID)
+                                .allowsHitTesting(false)
+                                .zIndex(0.4)
+                        }
+                    }
+                    // 单块聚焦光影平面，切换焦点时直接滑移到目标终端区域，无边框无圆角。
+                    if let focusedFrame {
+                        Rectangle()
+                            .fill(TerminalCanvas.splitFocusLightFill(isDark: paneChrome.isDark))
+                            .frame(width: focusedFrame.width, height: focusedFrame.height)
+                            .position(x: focusedFrame.midX, y: focusedFrame.midY)
+                            .id("terminal.splitFocusLight")
+                            .animation(focusLightAnimation, value: focusedTabID)
+                            .allowsHitTesting(false)
+                            .zIndex(0.6)
+                    }
+                }
                 ForEach(ownTabs) { tab in
                     let content = frames[tab.id].map { Self.terminalContentFrame($0, isFloating: isShellTransparent, accessoryHeight: findBarInset(tab)) }
                     let drawn = content ?? lastContentFrame[tab.id] ?? fallbackContent
                     let visible = content != nil
                     let isSelected = window.selectedTabID == tab.id && window.section == .terminals
-                    let theme = TerminalThemePreferences.selected(isDark: interfaceIsDark)
                     let cardHeader = paneHeaderHeight + findBarInset(tab)
                     SSHTerminalView(
                         sessionID: tab.sessionID,
@@ -66,9 +128,9 @@ struct TerminalCanvas: View {
                         dark: theme.isDark(interfaceIsDark: interfaceIsDark),
                         initialFontSize: tab.creationFontSize,
                         restoration: tab.restoration,
-                        isPresented: visible && window.section == .terminals && !window.presentation.filesVisible
-,
+                        isPresented: visible && window.section == .terminals && !window.presentation.filesVisible,
                         isSelected: isSelected,
+                        isSplitPane: isSplit,
                         canFocus: {
                             window.selectedTabID == tab.id && window.section == .terminals &&
                                 !window.presentation.filesVisible
@@ -135,8 +197,24 @@ struct TerminalCanvas: View {
                 }
                 ForEach(model.tabs.filter { frames[$0.id] != nil }) { tab in
                     if let frame = frames[tab.id] {
-                        paneChrome(tab, frame: ShellLayout.contentFrame(frame, isFloating: isShellTransparent),
-                                   headerHeight: tab.hasTerminal ? paneHeaderHeight : 0)
+                        let isDimmed = isSplit && focusedTabID != tab.id
+                        paneChromeView(tab, frame: ShellLayout.contentFrame(frame, isFloating: isShellTransparent),
+                                       headerHeight: tab.hasTerminal ? paneHeaderHeight : 0,
+                                       isDimmed: isDimmed, shadeAnimation: focusShadeAnimation)
+                    }
+                }
+                if isSplit {
+                    ForEach(dividers) { divider in
+                        let isVertical = divider.axis == .vertical
+                        Rectangle()
+                            .fill(paneChrome.isDark ? Color.white.opacity(0.07) : Color.black.opacity(0.06))
+                            .frame(
+                                width: isVertical ? 1 : divider.frame.width,
+                                height: isVertical ? divider.frame.height : 1
+                            )
+                            .position(x: divider.frame.midX, y: divider.frame.midY)
+                            .allowsHitTesting(false)
+                            .zIndex(4.5)
                     }
                 }
                 ForEach(dividers) { divider in
@@ -150,6 +228,12 @@ struct TerminalCanvas: View {
                 PaneDropCatcher(relay: dropRelay, chrome: chrome)
                     .frame(width: geo.size.width, height: geo.size.height)
                     .allowsHitTesting(false)
+            }
+            .onAppear {
+                lastPanelID = currentPanelID
+            }
+            .onChange(of: currentPanelID) { _, nextPanelID in
+                lastPanelID = nextPanelID
             }
             .onChange(of: liveIDs) { _, ids in
                 lastContentFrame = lastContentFrame.filter { ids.contains($0.key) }
@@ -212,11 +296,18 @@ struct TerminalCanvas: View {
     }
 
     @ViewBuilder
-    private func paneChrome(_ tab: TerminalTab, frame: CGRect, headerHeight: CGFloat) -> some View {
+    private func paneChromeView(
+        _ tab: TerminalTab,
+        frame: CGRect,
+        headerHeight: CGFloat,
+        isDimmed: Bool,
+        shadeAnimation: Animation?
+    ) -> some View {
         let theme = TerminalThemePreferences.selected(isDark: interfaceIsDark)
         let paneChrome = themedPaneChrome(theme)
         if tab.hasTerminal && headerHeight > 0 {
-            terminalHeader(tab, chrome: paneChrome)
+            terminalHeader(tab, chrome: paneChrome, isDimmed: isDimmed)
+                .animation(shadeAnimation, value: isDimmed)
                 // SSH 可能在面板打开后才首次报告目录。
                 .onChange(of: tab.remoteDirectory != nil, initial: true) { _, _ in
                     model.expandCommandSidebarIfNeeded(for: tab)
@@ -278,7 +369,7 @@ struct TerminalCanvas: View {
         theme.colors(interfaceIsDark: interfaceIsDark).paneChrome
     }
 
-    private func terminalHeader(_ tab: TerminalTab, chrome: WindowChrome) -> some View {
+    private func terminalHeader(_ tab: TerminalTab, chrome: WindowChrome, isDimmed: Bool) -> some View {
         HStack(spacing: Theme.Space.s) {
             Text(verbatim: numberedPaneTitle(tab))
                 .font(Theme.Font.paneTitle)
@@ -291,6 +382,7 @@ struct TerminalCanvas: View {
             }
             RemoteTitleStatus(tab: tab)
         }
+        .opacity(isDimmed ? TerminalCanvas.unfocusedHeaderOpacity : 1)
         .frame(maxHeight: .infinity)
         .overlay {
             TabDragHandle(
