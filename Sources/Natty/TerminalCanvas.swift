@@ -2,11 +2,25 @@ import AppKit
 import QuartzCore
 import SwiftUI
 
+/// 分屏光影罩。颜色沿底色走，opacity 决定叠多少。
+struct SplitShade: Equatable {
+    var red: Double
+    var green: Double
+    var blue: Double
+    var opacity: Double
+
+    var color: Color {
+        Color(.sRGB, red: red, green: green, blue: blue, opacity: opacity)
+    }
+}
+
 struct TerminalCanvas: View {
     static let focusLightDuration: Double = 0.30
     static let focusShadeDuration: Double = 0.24
     /// 分屏里未选中标题的不透明度。文件栏沿用同一数值。
     static let unfocusedHeaderOpacity: Double = 0.65
+    /// 分屏里未选中正文的不透明度。文件列表和预览正文沿用同一数值。
+    static let unfocusedBodyOpacity: Double = 0.80
 
     static func focusLightAnimation(animated: Bool) -> Animation? {
         guard animated else { return nil }
@@ -22,6 +36,8 @@ struct TerminalCanvas: View {
     @Environment(\.isShellTransparent) private var isShellTransparent
     @Environment(\.workspaceTitlebarLeadingInset) private var titlebarLeadingInset
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
+    @Environment(\.accessibilityReduceTransparency) private var isTransparencyReduced
+    @Environment(\.colorSchemeContrast) private var contrast
     @ObservedObject var model: AppModel
     @ObservedObject var window: WindowState
     @ObservedObject private var themePreferences = TerminalThemePreferences.shared
@@ -35,24 +51,79 @@ struct TerminalCanvas: View {
     /// Last on-screen content rect per tab. Hidden tabs keep this size/position so Ghostty
     /// does not resize the PTY to 1×1 (which reflows scrollback and jumps the cursor).
     @State private var lastContentFrame: [UUID: CGRect] = [:]
-    @State private var lastPanelID: UUID?
+    /// 上一帧的分屏树。结构或叶子顺序变了就直接落位，只有纯切换焦点才滑移。
+    @State private var focusLayoutSignature = ""
 
     /// 所有终端各有一条标题；搜索栏另行预留，通知浮在终端中央。
     static func headerHeight(for frame: CGRect, isFloating: Bool = false) -> CGFloat { ShellLayout.compactHeaderHeight }
 
-    /// 多分屏聚焦平滑滑移的光影底色（零圆角、零边框、零阴影）。单屏时不叠加此层。
-    static func splitFocusLightFill(isDark: Bool) -> Color {
-        isDark ? Color.white.opacity(0.055) : Color.white.opacity(0.46)
+    /// 分屏之间的 1pt 内部细缝。没有外框，也没有圆角。
+    static func splitDividerFill(isDark: Bool) -> Color {
+        isDark ? Color.white.opacity(0.07) : Color.black.opacity(0.06)
     }
 
-    /// 多分屏非焦点伴随终端的柔和压暗遮罩（零圆角、零边框、零阴影）。单屏时不叠加此层。
-    static func splitRecessFill(isDark: Bool) -> Color {
-        isDark ? Color.black.opacity(0.24) : Color.black.opacity(0.036)
+    /// 把 SwiftUI 颜色收成 sRGB，供光影按底色明度取值。
+    static func splitBackgroundRGB(_ color: Color) -> RGBColor {
+        guard let resolved = NSColor(color).usingColorSpace(.sRGB) else {
+            return RGBColor(red: 0, green: 0, blue: 0)
+        }
+        return RGBColor(red: resolved.redComponent, green: resolved.greenComponent, blue: resolved.blueComponent)
+    }
+
+    /// 聚焦层。纯白底不再铺白，纯黑底把焦点抬亮，暖色沿原色提亮，避免被洗白。
+    static func splitFocusLightFill(background: RGBColor, isTransparencyReduced: Bool, isContrastIncreased: Bool) -> Color {
+        TerminalCanvas.splitFocusShade(background: background, isTransparencyReduced: isTransparencyReduced, isContrastIncreased: isContrastIncreased).color
+    }
+
+    /// 非焦点压暗。纯黑压不下去时留空，纯白则加重压暗，暖色沿原色变深。
+    static func splitRecessFill(background: RGBColor, isTransparencyReduced: Bool, isContrastIncreased: Bool) -> Color {
+        TerminalCanvas.splitRecessShade(background: background, isTransparencyReduced: isTransparencyReduced, isContrastIncreased: isContrastIncreased).color
+    }
+
+    static func splitFocusShade(background: RGBColor, isTransparencyReduced: Bool, isContrastIncreased: Bool) -> SplitShade {
+        let brightness = TerminalCanvas.perceivedBrightness(background)
+        let isSolid = isTransparencyReduced || isContrastIncreased
+        if brightness >= 0.97 {
+            return SplitShade(red: 1, green: 1, blue: 1, opacity: 0)
+        }
+        if brightness <= 0.02 {
+            return SplitShade(red: 1, green: 1, blue: 1, opacity: isSolid ? 0.18 : 0.12)
+        }
+        if TerminalCanvas.chroma(background) > 0.06 {
+            let lifted = background.mixed(with: RGBColor(red: 1, green: 1, blue: 1), amount: isSolid ? 0.16 : 0.08)
+            return SplitShade(red: lifted.red, green: lifted.green, blue: lifted.blue, opacity: isSolid ? 0.50 : 0.30)
+        }
+        let isDark = brightness < 0.5
+        return SplitShade(red: 1, green: 1, blue: 1, opacity: isDark ? (isSolid ? 0.10 : 0.055) : (isSolid ? 0.62 : 0.46))
+    }
+
+    static func splitRecessShade(background: RGBColor, isTransparencyReduced: Bool, isContrastIncreased: Bool) -> SplitShade {
+        let brightness = TerminalCanvas.perceivedBrightness(background)
+        let isSolid = isTransparencyReduced || isContrastIncreased
+        if brightness <= 0.02 {
+            return SplitShade(red: 0, green: 0, blue: 0, opacity: 0)
+        }
+        if brightness >= 0.97 {
+            return SplitShade(red: 0, green: 0, blue: 0, opacity: isSolid ? 0.10 : 0.07)
+        }
+        if TerminalCanvas.chroma(background) > 0.06 {
+            let sunk = background.mixed(with: RGBColor(red: 0, green: 0, blue: 0), amount: isSolid ? 0.20 : 0.12)
+            return SplitShade(red: sunk.red, green: sunk.green, blue: sunk.blue, opacity: isSolid ? 0.46 : 0.26)
+        }
+        let isDark = brightness < 0.5
+        return SplitShade(red: 0, green: 0, blue: 0, opacity: isDark ? (isSolid ? 0.36 : 0.24) : (isSolid ? 0.07 : 0.036))
+    }
+
+    private static func perceivedBrightness(_ color: RGBColor) -> Double {
+        0.2126 * color.red + 0.7152 * color.green + 0.0722 * color.blue
+    }
+
+    private static func chroma(_ color: RGBColor) -> Double {
+        max(color.red, color.green, color.blue) - min(color.red, color.green, color.blue)
     }
 
     var body: some View {
         GeometryReader { geo in
-            let currentPanelID = model.selectedPanel(in: window)?.id
             let root = model.displayRoot(in: window).map { root in
                 ratioDrag.map { PaneLayout.setRatio($0.split, to: $0.ratio, in: root) } ?? root
             }
@@ -68,14 +139,25 @@ struct TerminalCanvas: View {
             let frames = Self.paneFrames(root, zoomed: zoomed, in: layout)
             let dividers = Self.paneDividers(root, zoomed: zoomed, in: layout)
             let isSplit = frames.count > 1
-            let isSamePanel = currentPanelID != nil && currentPanelID == lastPanelID
+            let layoutSignature = PaneLayout.focusMotionSignature(root)
             let focusedTabID = window.section == .terminals ? window.selectedTabID : nil
             let focusedFrame = focusedTabID.flatMap { frames[$0] }
-            let canAnimateFocusLight = isSplit && isSamePanel && ratioDrag == nil && commandWidthDrag == nil && !isMotionReduced
+            let canAnimateFocusLight = PaneLayout.animatesFocusSlide(
+                previousSignature: focusLayoutSignature,
+                signature: layoutSignature,
+                isSplit: isSplit,
+                isDragging: ratioDrag != nil || commandWidthDrag != nil,
+                isMotionReduced: isMotionReduced)
             let focusLightAnimation = Self.focusLightAnimation(animated: canAnimateFocusLight)
             let focusShadeAnimation = Self.focusShadeAnimation(animated: canAnimateFocusLight)
             let theme = TerminalThemePreferences.selected(isDark: interfaceIsDark)
             let paneChrome = themedPaneChrome(theme)
+            let paneBackground = TerminalCanvas.splitBackgroundRGB(paneChrome.background)
+            let isContrastIncreased = contrast == .increased
+            let focusFill = TerminalCanvas.splitFocusLightFill(
+                background: paneBackground, isTransparencyReduced: isTransparencyReduced, isContrastIncreased: isContrastIncreased)
+            let recessFill = TerminalCanvas.splitRecessFill(
+                background: paneBackground, isTransparencyReduced: isTransparencyReduced, isContrastIncreased: isContrastIncreased)
             let paneHeaderHeight = Self.headerHeight(for: layout)
             let fallbackContent = Self.contentFrame(layout, headerHeight: 0)
             // Only this window's terminals get a view here. A terminal shown in another window
@@ -92,24 +174,26 @@ struct TerminalCanvas: View {
                         if let frame = frames[tab.id] {
                             let isFocused = focusedTabID == tab.id
                             Rectangle()
-                                .fill(TerminalCanvas.splitRecessFill(isDark: paneChrome.isDark))
+                                .fill(recessFill)
                                 .opacity(isFocused ? 0 : 1)
                                 .frame(width: frame.width, height: frame.height)
                                 .position(x: frame.midX, y: frame.midY)
                                 .animation(focusShadeAnimation, value: focusedTabID)
                                 .allowsHitTesting(false)
+                                .accessibilityHidden(true)
                                 .zIndex(0.4)
                         }
                     }
                     // 单块聚焦光影平面，切换焦点时直接滑移到目标终端区域，无边框无圆角。
                     if let focusedFrame {
                         Rectangle()
-                            .fill(TerminalCanvas.splitFocusLightFill(isDark: paneChrome.isDark))
+                            .fill(focusFill)
                             .frame(width: focusedFrame.width, height: focusedFrame.height)
                             .position(x: focusedFrame.midX, y: focusedFrame.midY)
                             .id("terminal.splitFocusLight")
                             .animation(focusLightAnimation, value: focusedTabID)
                             .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                             .zIndex(0.6)
                     }
                 }
@@ -130,7 +214,7 @@ struct TerminalCanvas: View {
                         restoration: tab.restoration,
                         isPresented: visible && window.section == .terminals && !window.presentation.filesVisible,
                         isSelected: isSelected,
-                        isSplitPane: isSplit,
+                        isSplitPane: visible && isSplit,
                         canFocus: {
                             window.selectedTabID == tab.id && window.section == .terminals &&
                                 !window.presentation.filesVisible
@@ -207,13 +291,14 @@ struct TerminalCanvas: View {
                     ForEach(dividers) { divider in
                         let isVertical = divider.axis == .vertical
                         Rectangle()
-                            .fill(paneChrome.isDark ? Color.white.opacity(0.07) : Color.black.opacity(0.06))
+                            .fill(TerminalCanvas.splitDividerFill(isDark: paneChrome.isDark))
                             .frame(
                                 width: isVertical ? 1 : divider.frame.width,
                                 height: isVertical ? divider.frame.height : 1
                             )
                             .position(x: divider.frame.midX, y: divider.frame.midY)
                             .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                             .zIndex(4.5)
                     }
                 }
@@ -229,12 +314,8 @@ struct TerminalCanvas: View {
                     .frame(width: geo.size.width, height: geo.size.height)
                     .allowsHitTesting(false)
             }
-            .onAppear {
-                lastPanelID = currentPanelID
-            }
-            .onChange(of: currentPanelID) { _, nextPanelID in
-                lastPanelID = nextPanelID
-            }
+            .onAppear { focusLayoutSignature = layoutSignature }
+            .onChange(of: layoutSignature) { _, next in focusLayoutSignature = next }
             .onChange(of: liveIDs) { _, ids in
                 lastContentFrame = lastContentFrame.filter { ids.contains($0.key) }
             }

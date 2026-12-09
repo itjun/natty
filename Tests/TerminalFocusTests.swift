@@ -28,7 +28,7 @@ enum TerminalFocusTests {
             Task { @MainActor in
                 do {
                     try await run()
-                    print("TerminalFocusTests passed: delayed mounting/layout, modal dismissal, current selection, hidden panes, keyboard focus preservation, explicit refocus and live input indicators")
+                    print("TerminalFocusTests passed: delayed mounting/layout, modal dismissal, current selection, hidden panes, keyboard focus preservation, explicit refocus, hidden single pane emphasis and live input indicators")
                     exit(0)
                 } catch let interruption as FocusInterruption {
                     fputs("TerminalFocusTests interrupted: \(interruption)\n", stderr)
@@ -98,6 +98,7 @@ enum TerminalFocusTests {
         try await hidingSelectedSplitPreservesDestination()
         try await hiddenAndFilesCancellation()
         try await rapidPresentationKeepsFocusAndGeometry()
+        try await hiddenSinglePaneIsNotSplitDimmed()
         try await successfulFocusIsConsumed()
         try await focusWhenWindowBecomesKey()
         try await inputIndicatorLifecycle()
@@ -184,6 +185,36 @@ enum TerminalFocusTests {
         try await Task.sleep(for: .milliseconds(300))
         try require(!host.isHidden && fixture.window.firstResponder === terminal && host.alphaValue == 1,
                     "The last reveal must remain visible and focused after earlier animations expire")
+    }
+
+    @MainActor
+    private static func hiddenSinglePaneIsNotSplitDimmed() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.close() }
+        let host = TerminalHostView(frame: .zero)
+        let terminal = try makeTerminal()
+        terminal.wantsLayer = true
+        host.attach(terminal)
+        fixture.mount(host)
+        host.setPresented(true)
+        host.setSplitPane(true)
+        host.setFocusTarget(false)
+        try await Task.sleep(for: .milliseconds(280))
+        try require(abs(terminal.alphaValue - CGFloat(TerminalCanvas.unfocusedBodyOpacity)) < 0.02,
+                    "A visible unfocused split pane still recedes")
+        host.setPresented(false)
+        host.setSplitPane(false)
+        host.setFocusTarget(false)
+        CATransaction.flush()
+        let presented = terminal.layer?.presentation()?.opacity ?? Float(terminal.alphaValue)
+        try require(host.isHidden && abs(terminal.alphaValue - 1) < 0.01 && abs(CGFloat(presented) - 1) < 0.08,
+                    "A hidden single pane must drop the split dim immediately, got model \(terminal.alphaValue) presentation \(presented)")
+        host.setPresented(true)
+        host.setSplitPane(false)
+        host.setFocusTarget(true)
+        CATransaction.flush()
+        try require(abs(terminal.alphaValue - 1) < 0.01,
+                    "Revealing that pane must not start from the split dim of 0.80")
     }
 
     @MainActor

@@ -48,10 +48,12 @@ private struct FilePairGrid: View {
     @Environment(\.windowChrome) private var chrome
     @Environment(\.workspaceTitlebarLeadingInset) private var titlebarLeadingInset
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
+    @Environment(\.accessibilityReduceTransparency) private var isTransparencyReduced
+    @Environment(\.colorSchemeContrast) private var contrast
     @State private var ratioDrag: (id: UUID, start: CGFloat)?
     @State private var hoveredDividerID: UUID?
-    /// 上一帧还在的分屏。成员没变时才滑移高亮，新开或收起一栏时直接出现。
-    @State private var focusLayoutKey = ""
+    /// 上一帧的分屏树。结构或叶子顺序变了就直接落位，只有纯切换焦点才滑移。
+    @State private var focusLayoutSignature = ""
 
     var body: some View {
         GeometryReader { geometry in
@@ -62,18 +64,28 @@ private struct FilePairGrid: View {
             let isSplit = frames.count > 1
             let focusedID = workspace.focusedGroupID
             let focusedFrame = frames[focusedID]
-            let layoutKey = frames.keys.map(\.uuidString).sorted().joined(separator: "|")
-            let canAnimateFocus = isSplit && !focusLayoutKey.isEmpty && focusLayoutKey == layoutKey
-                && ratioDrag == nil && !isMotionReduced
+            let layoutSignature = PaneLayout.focusMotionSignature(layout)
+            let canAnimateFocus = PaneLayout.animatesFocusSlide(
+                previousSignature: focusLayoutSignature,
+                signature: layoutSignature,
+                isSplit: isSplit,
+                isDragging: ratioDrag != nil,
+                isMotionReduced: isMotionReduced)
             let focusLightAnimation = TerminalCanvas.focusLightAnimation(animated: canAnimateFocus)
             let focusShadeAnimation = TerminalCanvas.focusShadeAnimation(animated: canAnimateFocus)
+            let paneBackground = TerminalCanvas.splitBackgroundRGB(chrome.background)
+            let isContrastIncreased = contrast == .increased
+            let focusFill = TerminalCanvas.splitFocusLightFill(
+                background: paneBackground, isTransparencyReduced: isTransparencyReduced, isContrastIncreased: isContrastIncreased)
+            let recessFill = TerminalCanvas.splitRecessFill(
+                background: paneBackground, isTransparencyReduced: isTransparencyReduced, isContrastIncreased: isContrastIncreased)
             ZStack(alignment: .topLeading) {
                 if isSplit, focusedFrame != nil {
                     // 与终端分屏同一套：未选中栏压暗，一块高亮滑到当前栏。
                     ForEach(workspace.groupIDs, id: \.self) { id in
                         if let frame = frames[id] {
                             Rectangle()
-                                .fill(TerminalCanvas.splitRecessFill(isDark: chrome.isDark))
+                                .fill(recessFill)
                                 .opacity(focusedID == id ? 0 : 1)
                                 .frame(width: frame.width, height: frame.height)
                                 .position(x: frame.midX, y: frame.midY)
@@ -85,7 +97,7 @@ private struct FilePairGrid: View {
                     }
                     if let focusedFrame {
                         Rectangle()
-                            .fill(TerminalCanvas.splitFocusLightFill(isDark: chrome.isDark))
+                            .fill(focusFill)
                             .frame(width: focusedFrame.width, height: focusedFrame.height)
                             .position(x: focusedFrame.midX, y: focusedFrame.midY)
                             .id("files.splitFocusLight")
@@ -109,6 +121,21 @@ private struct FilePairGrid: View {
                             .zIndex(1)
                     }
                 }
+                if isSplit {
+                    ForEach(PaneLayout.dividers(of: layout, in: rect)) { divider in
+                        let isVertical = divider.axis == .vertical
+                        Rectangle()
+                            .fill(TerminalCanvas.splitDividerFill(isDark: chrome.isDark))
+                            .frame(
+                                width: isVertical ? 1 : divider.frame.width,
+                                height: isVertical ? divider.frame.height : 1
+                            )
+                            .position(x: divider.frame.midX, y: divider.frame.midY)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                            .zIndex(3)
+                    }
+                }
                 ForEach(PaneLayout.dividers(of: layout, in: rect)) { divider in
                     dividerControl(divider)
                 }
@@ -124,8 +151,8 @@ private struct FilePairGrid: View {
                 }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
-            .onAppear { focusLayoutKey = layoutKey }
-            .onChange(of: layoutKey) { _, key in focusLayoutKey = key }
+            .onAppear { focusLayoutSignature = layoutSignature }
+            .onChange(of: layoutSignature) { _, signature in focusLayoutSignature = signature }
         }
     }
 
@@ -202,6 +229,11 @@ private struct FileEndpointWithPreview: View {
             }
         }
         .frame(width: width, alignment: .leading)
+        .background(FilePointerObserver {
+            if workspace.focusedGroupID != groupID {
+                workspace.focusGroup(groupID)
+            }
+        })
         .overlay(alignment: .leading) {
             if cardWidth > 0 {
                 PaneDividerHandle(vertical: true, onHover: { _ in }, onDragChanged: { delta in
@@ -255,13 +287,18 @@ private struct FileEndpointPanel: View {
                     .animation(shadeAnimation, value: isDimmed)
                 }
                 FileColumnView(workspace: workspace, column: column).id(column.id)
+                    .opacity(isDimmed ? TerminalCanvas.unfocusedBodyOpacity : 1)
+                    .animation(shadeAnimation, value: isDimmed)
                     .onChange(of: column.id, initial: true) { workspace.loadIfNeeded(column) }
             } else {
                 VStack(spacing: Theme.Space.m) {
                     Image(systemName: SidebarConnectionGroup.remote.symbol).font(Theme.Font.emptySymbol).foregroundStyle(chrome.tertiary)
                     Text("Choose a server").font(Theme.Font.emptyTitle)
 
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .opacity(isDimmed ? TerminalCanvas.unfocusedBodyOpacity : 1)
+                .animation(shadeAnimation, value: isDimmed)
             }
         }
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)

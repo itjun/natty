@@ -992,6 +992,28 @@ private struct FilesWorkspaceRoutingTests {
         remote.clearSelection()
         local.selection = []
         try await settle()
+        let previewText = "preview-focus-marker"
+        local.preview = FileColumn.Preview(
+            entry: localEntry,
+            decoded: TextFile.Decoded(text: previewText, encoding: .utf8, lineEnding: .lf),
+            truncated: false,
+            error: nil)
+        workspace.focus(remote)
+        try await eventually("unfocused preview text is mounted") {
+            descendants(window.contentView!).contains { ($0 as? PreviewTextView)?.string == previewText }
+        }
+        guard let previewTextView = descendants(window.contentView!).compactMap({ $0 as? PreviewTextView })
+            .first(where: { $0.string == previewText }) else {
+            throw TestFailure(description: "The unfocused pane must show its native preview text")
+        }
+        let previewPoint = window.convertPoint(toScreen: previewTextView.convert(
+            NSPoint(x: previewTextView.bounds.midX, y: min(24, previewTextView.bounds.midY)), to: nil))
+        try await click(previewPoint)
+        try require(workspace.focusedColumn === local && workspace.focusedGroupID == workspace.groupID(of: local),
+                    "Clicking the native preview of the unfocused file pane must move focus and the highlight")
+        local.preview = nil
+        try await settle()
+        print("ok: unfocused preview click focuses that file pane")
         let rowMenuProbe = NativeMenuProbe()
         defer { rowMenuProbe.stop() }
         try await sendClick(center(rowFrame), in: window, right: true)

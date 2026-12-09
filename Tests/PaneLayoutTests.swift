@@ -204,6 +204,41 @@ enum PaneLayoutTests {
             fail("three columns did not detach")
             return
         }
+        let sideBySide = PaneLayout.split(.leaf(a), target: a, with: b, edge: .right)
+        let swapped = PaneLayout.split(.leaf(b), target: b, with: a, edge: .right)
+        let sideSignature = PaneLayout.focusMotionSignature(sideBySide)
+        let swappedSignature = PaneLayout.focusMotionSignature(swapped)
+        expect(sideSignature != swappedSignature, "reordering leaves changes the focus-motion signature")
+        expect([a, b].map(\.uuidString).sorted().joined(separator: "|") == [b, a].map(\.uuidString).sorted().joined(separator: "|"),
+               "sorted keys hide a reorder that the signature must catch")
+        expect(!PaneLayout.animatesFocusSlide(previousSignature: sideSignature, signature: swappedSignature,
+                                              isSplit: true, isDragging: false, isMotionReduced: false),
+               "dragging panes into a new order does not slide the highlight")
+        let added = PaneLayout.split(sideBySide, target: b, with: c, edge: .bottom)
+        expect(!PaneLayout.animatesFocusSlide(previousSignature: sideSignature, signature: PaneLayout.focusMotionSignature(added),
+                                              isSplit: true, isDragging: false, isMotionReduced: false),
+               "opening or closing a pane does not slide the highlight")
+        guard case .split(let sideSplit) = sideBySide else { fail("expected a side-by-side split"); return }
+        let ratioOnly = PaneLayout.setRatio(sideSplit.id, to: 0.62, in: sideBySide)
+        expect(PaneLayout.focusMotionSignature(ratioOnly) == sideSignature, "a divider ratio is not a structure change")
+        expect(PaneLayout.animatesFocusSlide(previousSignature: sideSignature, signature: sideSignature,
+                                             isSplit: true, isDragging: false, isMotionReduced: false),
+               "the same layout can slide when focus changes")
+        expect(!PaneLayout.animatesFocusSlide(previousSignature: sideSignature, signature: sideSignature,
+                                              isSplit: true, isDragging: true, isMotionReduced: false),
+               "dragging a divider does not slide the highlight")
+        expect(!PaneLayout.animatesFocusSlide(previousSignature: sideSignature, signature: sideSignature,
+                                              isSplit: false, isDragging: false, isMotionReduced: false),
+               "a single pane does not slide the highlight")
+        expect(!PaneLayout.animatesFocusSlide(previousSignature: "", signature: sideSignature,
+                                              isSplit: true, isDragging: false, isMotionReduced: false),
+               "the first layout snaps into place")
+        expect(!PaneLayout.animatesFocusSlide(previousSignature: sideSignature, signature: sideSignature,
+                                              isSplit: true, isDragging: false, isMotionReduced: true),
+               "reduced motion snaps the highlight")
+        let stacked = PaneLayout.split(.leaf(a), target: a, with: b, edge: .bottom)
+        expect(PaneLayout.focusMotionSignature(stacked) != sideSignature, "changing split axis is a structure change")
+
         expect(PaneLayout.frames(of: wideColumns, in: rect) == wideBefore, "three columns keep their frames")
         let wideResized = PaneLayout.frames(of: PaneLayout.setRatio(middleSplit, to: 0.7, in: wideColumns), in: rect)
         expect(wideResized[b] != wideBefore[b], "the middle column moves")

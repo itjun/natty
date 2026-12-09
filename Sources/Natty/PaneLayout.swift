@@ -68,6 +68,27 @@ enum PaneLayout {
         }
     }
 
+    /// 光影滑移只认树形（轴与嵌套）和叶子顺序。比例、焦点不算结构变化。
+    static func focusMotionSignature(_ node: PaneNode?) -> String {
+        guard let node else { return "" }
+        return PaneLayout.focusMotionSignature(node)
+    }
+
+    static func focusMotionSignature(_ node: PaneNode) -> String {
+        switch node {
+        case .leaf(let id):
+            return id.uuidString
+        case .split(let split):
+            let axis = split.axis == .vertical ? "v" : "h"
+            return axis + "(" + PaneLayout.focusMotionSignature(split.leading) + "+" + PaneLayout.focusMotionSignature(split.trailing) + ")"
+        }
+    }
+
+    /// 布局没变、当前仍是分屏，且没有在拖分隔线或开启减弱动态效果时，才滑移高亮。
+    static func animatesFocusSlide(previousSignature: String, signature: String, isSplit: Bool, isDragging: Bool, isMotionReduced: Bool) -> Bool {
+        isSplit && !previousSignature.isEmpty && previousSignature == signature && !isDragging && !isMotionReduced
+    }
+
     /// Ratio for split `id` that gives every pane along its axis the same size, e.g. 1/3 when one
     /// pane sits beside a column of two stacked left-right. Nil when no such split exists.
     static func evenRatio(for id: UUID, in node: PaneNode) -> CGFloat? {

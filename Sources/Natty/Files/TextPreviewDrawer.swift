@@ -26,8 +26,12 @@ struct TextPreviewDrawer: View {
                     header(preview)
                     Divider()
                 }
-                if showingFormat { formatSheet(preview) }
-                else { content(preview) }
+                Group {
+                    if showingFormat { formatSheet(preview) }
+                    else { content(preview) }
+                }
+                .opacity(isDimmed ? TerminalCanvas.unfocusedBodyOpacity : 1)
+                .animation(shadeAnimation, value: isDimmed)
                 if !isWorkspaceCard && !preview.isQuickLook && !showingFormat { formatBar(preview.decoded, preview: preview) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
