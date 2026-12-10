@@ -172,6 +172,55 @@ with tempfile.TemporaryDirectory(prefix="1a-qc-test-", dir="/tmp") as folder:
         drain()
         assert request(lifetime=0.2) != "ready", "running process reported ready"
         wait_for(lambda: request() == "ready", seconds=4)
+        # The app closes its exchange after 0.7s. A query that dies while a
+        # command is still running must not fill the backlog and refuse the
+        # next drag once the prompt is back.
+        os.write(fd, b"sleep 0.45\n")
+        drain(0.05)
+        with socket.socket(socket.AF_UNIX) as abandoned:
+            abandoned.settimeout(0.15)
+            abandoned.connect(endpoint)
+            abandoned.sendall("|".join([
+                token, str(uuid.uuid4()), "query", str(round(time.time() + 0.6, 3)),
+                base64.b64encode(os.path.realpath(folder).encode()).decode(),
+                base64.b64encode(b"").decode(),
+            ]).encode() + b"\n")
+            try:
+                abandoned.recv(64)
+            except (TimeoutError, socket.timeout):
+                pass
+        prompts = output.count(b"QC_PROMPT> ")
+        wait_for(lambda: output.count(b"QC_PROMPT> ") > prompts, seconds=3)
+        drain(0.1)
+        recovered = request()
+        assert recovered == "ready", f"abandoned query wedged the command channel: {recovered!r}"
+        # A query that stays connected until the prompt returns is answered.
+        # Keep reading the PTY while it waits, or the shell blocks before it
+        # can accept the socket.
+        os.write(fd, b"sleep 0.25\n")
+        drain(0.05)
+        inflight_error = None
+        with socket.socket(socket.AF_UNIX) as inflight_client:
+            inflight_client.settimeout(1.2)
+            try:
+                inflight_client.connect(endpoint)
+                inflight_client.sendall("|".join([
+                    token, str(uuid.uuid4()), "query", str(round(time.time() + 2, 3)),
+                    base64.b64encode(os.path.realpath(folder).encode()).decode(),
+                    base64.b64encode(b"").decode(),
+                ]).encode() + b"\n")
+                reply = ""
+                deadline = time.monotonic() + 1.2
+                while time.monotonic() < deadline and not reply:
+                    drain(0.02)
+                    readable, _, _ = select.select([inflight_client], [], [], 0)
+                    if readable:
+                        reply = inflight_client.recv(256).decode().strip()
+                inflight = reply.partition("|")[2]
+            except Exception as exc:
+                inflight = ""
+                inflight_error = type(exc).__name__
+        assert inflight == "ready", f"prompt ignored a query that outlived the command: {inflight!r} {inflight_error}"
         os.write(fd, b"echo 'unfinished\n")
         drain()
         assert request() != "ready", "continuation accepted"

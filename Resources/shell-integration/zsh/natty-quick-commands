@@ -19,10 +19,20 @@ _natty_qc_reply() {
 
 _natty_qc_request() {
     emulate -L zsh
-    setopt extendedglob
-    local client token request action deadline directory payload line decoded expected
+    local client
     zsocket -a -t "$1" 2>/dev/null || return 0
     client=$REPLY
+    # A failed accept leaves REPLY pointing at the listener. Closing it would
+    # drop the endpoint and refuse every later command.
+    [[ -n $client && $client != $1 ]] || return 0
+    _natty_qc_consume "$client"
+}
+
+_natty_qc_consume() {
+    emulate -L zsh
+    setopt extendedglob
+    local client token request action deadline directory payload line decoded expected
+    client=$1
     if ! IFS= read -r -t ${NATTY_QC_READ_TIMEOUT:-0.3} -u "$client" line || (( ${#line} > 100000 )); then
         exec {client}>&-
         return 0
@@ -86,11 +96,22 @@ _natty_qc_wakeup() {
 # Incremental search has its own guard and remains unavailable on ambiguous aborts.
 _natty_qc_line_init() {
     _natty_qc_searching=0
+    # zsocket listens with a backlog of one. A connection that arrives while
+    # this watcher is unregistered stays queued, and adding the watcher does
+    # not accept it, so every later connect is refused.
+    local client guard=0
+    while (( guard++ < 4 )); do
+        zsocket -a -t $_natty_qc_listener 2>/dev/null || break
+        client=$REPLY
+        [[ -n $client && $client != $_natty_qc_listener ]] || break
+        _natty_qc_consume "$client"
+    done
     if [[ $CONTEXT == start ]]; then
         zle -F -w "$_natty_qc_listener" _natty_qc_request
     else
         zle -F "$_natty_qc_listener" 2>/dev/null
     fi
+    return 0
 }
 _natty_qc_line_finish() {
     zle -F "$_natty_qc_listener" 2>/dev/null
@@ -99,6 +120,8 @@ _natty_qc_line_finish() {
         builtin eval -- "$_natty_qc_restore_key"
         unset _natty_qc_restore_key _natty_qc_pending
     fi
+    # A failing hook stops every later line-finish hook.
+    return 0
 }
 _natty_qc_search_begin() { _natty_qc_searching=1 }
 _natty_qc_search_end() { _natty_qc_searching=0 }
