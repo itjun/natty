@@ -5,8 +5,7 @@ import SwiftUI
 extension WindowChrome {
     /// 工作区与设置沿用聚焦终端的底色和整窗渐变。
     @MainActor static func workspace(isDark: Bool) -> WindowChrome {
-        let colors = TerminalThemePreferences.selected(isDark: isDark).colors(interfaceIsDark: isDark)
-        return colors.workspaceChrome
+        TerminalThemePreferences.selected(isDark: isDark).palette.workspaceChrome
     }
 }
 
@@ -53,6 +52,204 @@ struct TerminalThemeColors: Equatable {
                 tint(6, amount: isDark ? 0.55 : 0.30)]
     }
 
+    /// 模拟整窗左上角渐变与 58% 终端卡片叠层后的实际渲染底板。
+    var effectiveBackdrop: RGBColor {
+        let base = RGBColor(ghosttyHex: background)!
+        let ansi4 = RGBColor(ghosttyHex: ansi[4])!
+        let grad0 = base.mixed(with: ansi4, amount: isDark ? 0.55 : 0.30)
+        let under = base.mixed(with: grad0, amount: isDark ? 0.45 : 0.80)
+        return under.mixed(with: base, amount: 0.58)
+    }
+
+    /// 优先取 ANSI 4 作为主题种子色；低饱和槽位时回退首个高饱和 ANSI 色。
+    var themeSeed: (color: RGBColor, isChromatic: Bool) {
+        let primary = RGBColor(ghosttyHex: ansi[4])!
+        if primary.hsv.saturation >= 0.20 {
+            return (primary, true)
+        }
+        for index in [12, 6, 14, 5, 13, 2, 10, 3, 11, 1, 9] {
+            let candidate = RGBColor(ghosttyHex: ansi[index])!
+            if candidate.hsv.saturation >= 0.25 {
+                return (candidate, true)
+            }
+        }
+        return (primary, false)
+    }
+
+    private struct SelectionTokens {
+        let seed: RGBColor
+        let primaryFill: RGBColor
+        let primaryText: RGBColor
+        let primarySecondary: RGBColor
+        let secondaryFill: RGBColor
+        let secondaryText: RGBColor
+        let secondarySecondary: RGBColor
+        let inactiveFill: RGBColor
+        let inactiveText: RGBColor
+        let inactiveSecondary: RGBColor
+        let hoverFill: RGBColor
+        let trackFill: RGBColor
+    }
+
+    /// 基于真实底色与渐变叠层底板推导四级无描边纯色块与配套文字。
+    private func selectionTokens(base: RGBColor, backdrop: RGBColor) -> SelectionTokens {
+        let black = RGBColor(red: 0, green: 0, blue: 0)
+        let white = RGBColor(red: 1, green: 1, blue: 1)
+        let target = black.contrastRatio(with: base) > white.contrastRatio(with: base) ? black : white
+        let themeText = RGBColor(ghosttyHex: foreground)!
+        let (seed, isChromatic) = themeSeed
+        func bestText(on surface: RGBColor) -> RGBColor {
+            black.contrastRatio(with: surface) >= white.contrastRatio(with: surface) ? black : white
+        }
+
+        // 1. 主选中实心色块（强焦点区）
+        var primaryFill: RGBColor
+        var primaryText: RGBColor
+        if isChromatic {
+            let hsv = seed.hsv
+            let saturation = max(hsv.saturation, 0.50)
+            let value = isDark
+                ? min(max(hsv.value, 0.58), 0.70)
+                : min(max(hsv.value, 0.68), 0.76)
+            var candidate = RGBColor(hue: hsv.hue, saturation: saturation, value: value)
+            var darkSteps = 0
+            while white.contrastRatio(with: candidate) < 4.6 && darkSteps < 60 {
+                candidate = candidate.mixed(with: black, amount: 0.05)
+                darkSteps += 1
+            }
+            if candidate.contrastRatio(with: base) >= 2.2 && candidate.contrastRatio(with: backdrop) >= 1.85 {
+                primaryFill = candidate
+                primaryText = white
+            } else {
+                var pushed = seed
+                var pushSteps = 0
+                while (pushed.contrastRatio(with: base) < 2.6 || pushed.contrastRatio(with: backdrop) < 2.1) && pushSteps < 60 {
+                    pushed = pushed.mixed(with: target, amount: 0.06)
+                    pushSteps += 1
+                }
+                primaryFill = pushed
+                primaryText = bestText(on: primaryFill)
+            }
+        } else {
+            var pushed = base
+            var pushSteps = 0
+            while (pushed.contrastRatio(with: base) < 3.0 || pushed.contrastRatio(with: backdrop) < 2.4) && pushSteps < 60 {
+                pushed = pushed.mixed(with: target, amount: 0.06)
+                pushSteps += 1
+            }
+            primaryFill = pushed
+            primaryText = bestText(on: primaryFill)
+        }
+        var primaryFallbackSteps = 0
+        while (primaryFill.contrastRatio(with: base) < 2.0 || primaryFill.contrastRatio(with: backdrop) < 1.7) && primaryFallbackSteps < 60 {
+            primaryFill = primaryFill.mixed(with: target, amount: 0.06)
+            primaryFallbackSteps += 1
+        }
+        if primaryText.contrastRatio(with: primaryFill) < 4.5 {
+            primaryText = bestText(on: primaryFill)
+        }
+        let primarySecondary = RGBColor.ensureContrast(
+            primaryText.mixed(with: primaryFill, amount: 0.16),
+            against: primaryFill, toward: primaryText, minimum: 4.5
+        )
+
+        // 2. 次级饱满柔色块（顶栏导航、右侧命令栏、命令/文件列表、主机选择器）
+        let vivid: RGBColor
+        if isChromatic {
+            let hsv = seed.hsv
+            vivid = RGBColor(
+                hue: hsv.hue,
+                saturation: max(hsv.saturation, isDark ? 0.52 : 0.58),
+                value: max(hsv.value, isDark ? 0.82 : 0.88)
+            )
+        } else {
+            vivid = target
+        }
+        let initialSoftAmount = isChromatic ? (isDark ? 0.44 : 0.34) : (isDark ? 0.28 : 0.22)
+        var softFill = base.mixed(with: vivid, amount: initialSoftAmount)
+        let targetSoftBase = isDark ? 1.95 : 1.62
+        let targetSoftBackdrop = isDark ? 1.65 : 1.42
+        var softSteps = 0
+        while (softFill.contrastRatio(with: base) < targetSoftBase || softFill.contrastRatio(with: backdrop) < targetSoftBackdrop) && softSteps < 25 {
+            if isChromatic {
+                var hsv = softFill.hsv
+                if isDark {
+                    if hsv.value < 0.98 {
+                        hsv.value = min(1.0, hsv.value + 0.035)
+                        hsv.saturation = max(hsv.saturation, 0.35)
+                        softFill = RGBColor(hue: hsv.hue, saturation: hsv.saturation, value: hsv.value)
+                    } else {
+                        softFill = softFill.mixed(with: target, amount: 0.06)
+                    }
+                } else {
+                    if hsv.value > 0.22 {
+                        hsv.value = max(0.18, hsv.value - 0.035)
+                        hsv.saturation = max(hsv.saturation, 0.40)
+                        softFill = RGBColor(hue: hsv.hue, saturation: hsv.saturation, value: hsv.value)
+                    } else {
+                        softFill = softFill.mixed(with: target, amount: 0.06)
+                    }
+                }
+            } else {
+                softFill = softFill.mixed(with: target, amount: 0.06)
+            }
+            softSteps += 1
+        }
+        var softFallbackSteps = 0
+        while (softFill.contrastRatio(with: base) < 1.80 || softFill.contrastRatio(with: backdrop) < 1.55) && softFallbackSteps < 50 {
+            softFill = softFill.mixed(with: target, amount: 0.06)
+            softFallbackSteps += 1
+        }
+        let softTarget = bestText(on: softFill)
+        let softTinted = isChromatic ? softTarget.mixed(with: seed, amount: 0.20) : softTarget
+        var secondaryText = RGBColor.ensureContrast(softTinted, against: softFill, toward: softTarget, minimum: 5.5)
+        if secondaryText.contrastRatio(with: softFill) < 4.5 {
+            secondaryText = softTarget
+        }
+        let secondarySecondary = RGBColor.ensureContrast(
+            secondaryText.mixed(with: softFill, amount: 0.20),
+            against: softFill, toward: softTarget, minimum: 4.5
+        )
+
+        // 3. 失焦主题柔色块（失焦时保留主题色相，不退化为纯灰）
+        var inactiveFill = base.mixed(with: softFill, amount: 0.58)
+        let minInactiveBase = isDark ? 1.32 : 1.20
+        var inactiveSteps = 0
+        while inactiveFill.contrastRatio(with: base) < minInactiveBase && inactiveSteps < 40 {
+            if inactiveSteps < 10 && softFill.contrastRatio(with: base) > inactiveFill.contrastRatio(with: base) {
+                inactiveFill = inactiveFill.mixed(with: softFill, amount: 0.12)
+            } else {
+                inactiveFill = inactiveFill.mixed(with: target, amount: 0.05)
+            }
+            inactiveSteps += 1
+        }
+        let inactiveTarget = bestText(on: inactiveFill)
+        let inactiveText = RGBColor.ensureContrast(themeText, against: inactiveFill, toward: inactiveTarget, minimum: 4.5)
+        let inactiveSecondary = RGBColor.ensureContrast(
+            inactiveText.mixed(with: inactiveFill, amount: 0.22),
+            against: inactiveFill, toward: inactiveTarget, minimum: 4.5
+        )
+
+        // 4. 悬停色块与凹槽轨道（轻于失焦选中，但仍保留主题色相）
+        let hoverFill = base.mixed(with: softFill, amount: isDark ? 0.30 : 0.24)
+        let trackFill = base.mixed(with: softFill, amount: isDark ? 0.38 : 0.30)
+
+        return SelectionTokens(
+            seed: seed,
+            primaryFill: primaryFill,
+            primaryText: primaryText,
+            primarySecondary: primarySecondary,
+            secondaryFill: softFill,
+            secondaryText: secondaryText,
+            secondarySecondary: secondarySecondary,
+            inactiveFill: inactiveFill,
+            inactiveText: inactiveText,
+            inactiveSecondary: inactiveSecondary,
+            hoverFill: hoverFill,
+            trackFill: trackFill
+        )
+    }
+
     /// 主题卡片和实际工作区都用同一套终端底色与外框渐变。
     var workspaceChrome: WindowChrome {
         var chrome = paneChrome
@@ -60,7 +257,7 @@ struct TerminalThemeColors: Equatable {
         return chrome
     }
 
-    /// 标题、搜索和命令栏保留终端原色。
+    /// 标题、侧栏、搜索和命令栏保留终端原色，并按真实底板动态推导四级纯色块。
     var paneChrome: WindowChrome {
         var chrome = applicationChrome()
         let base = RGBColor(ghosttyHex: background)!
@@ -68,7 +265,11 @@ struct TerminalThemeColors: Equatable {
         let black = RGBColor(red: 0, green: 0, blue: 0)
         let white = RGBColor(red: 1, green: 1, blue: 1)
         let contrastTarget = black.contrastRatio(with: base) > white.contrastRatio(with: base) ? black : white
-        let text = RGBColor.ensureContrast(themeText, against: base, toward: contrastTarget, minimum: 4.5)
+        let tokens = selectionTokens(base: base, backdrop: effectiveBackdrop)
+        let text = RGBColor.ensureContrast(
+            RGBColor.ensureContrast(themeText, against: base, toward: contrastTarget, minimum: 4.5),
+            against: tokens.hoverFill, toward: contrastTarget, minimum: 4.5
+        )
         chrome.background = base.color
         chrome.sidebarBackground = base.color
         chrome.panelHeader = base.color
@@ -76,9 +277,29 @@ struct TerminalThemeColors: Equatable {
         chrome.secondary = RGBColor.ensureContrast(text.mixed(with: base, amount: 0.35),
                                                    against: base, toward: contrastTarget, minimum: 4.5).color
         chrome.tertiary = chrome.secondary
-        chrome.elevated = base.mixed(with: text, amount: 0.08).color
+        chrome.elevated = tokens.hoverFill.color
+        chrome.trackFill = tokens.trackFill.color
         chrome.hairline = base.mixed(with: text, amount: 0.15).color
         chrome.lineStrong = text.color
+        chrome.accent = RGBColor.ensureContrast(tokens.seed, against: base, toward: contrastTarget, minimum: 4.5).color
+        chrome.accentFill = tokens.secondaryFill.color
+        chrome.selectionText = tokens.secondaryText.color
+        chrome.selection = tokens.secondaryFill.color
+        chrome.accentHover = chrome.accent.opacity(0.88)
+        chrome.accentActive = chrome.accent.opacity(0.76)
+        chrome.focus = chrome.accent
+        chrome.danger = RGBColor.ensureContrast(RGBColor(ghosttyHex: ansi[1])!, against: base, toward: contrastTarget, minimum: 4.5).color
+        chrome.warning = RGBColor.ensureContrast(RGBColor(ghosttyHex: ansi[3])!, against: base, toward: contrastTarget, minimum: 4.5).color
+        chrome.success = RGBColor.ensureContrast(RGBColor(ghosttyHex: ansi[2])!, against: base, toward: contrastTarget, minimum: 4.5).color
+        chrome.primarySelectionFill = tokens.primaryFill.color
+        chrome.primarySelectionText = tokens.primaryText.color
+        chrome.primarySelectionSecondary = tokens.primarySecondary.color
+        chrome.secondarySelectionFill = tokens.secondaryFill.color
+        chrome.secondarySelectionText = tokens.secondaryText.color
+        chrome.secondarySelectionSecondary = tokens.secondarySecondary.color
+        chrome.inactiveSelectionFill = tokens.inactiveFill.color
+        chrome.inactiveSelectionText = tokens.inactiveText.color
+        chrome.inactiveSelectionSecondary = tokens.inactiveSecondary.color
         return chrome
     }
 
@@ -93,18 +314,22 @@ struct TerminalThemeColors: Equatable {
         let black = RGBColor(red: 0, green: 0, blue: 0)
         let white = RGBColor(red: 1, green: 1, blue: 1)
         let target = black.contrastRatio(with: surface) > white.contrastRatio(with: surface) ? black : white
+        let tokens = selectionTokens(base: base, backdrop: effectiveBackdrop)
         func readable(_ color: RGBColor, minimum: Double = 4.5) -> RGBColor {
             var result = RGBColor.ensureContrast(color, against: surface, toward: target, minimum: minimum)
             result = RGBColor.ensureContrast(result, against: sidebar, toward: target, minimum: minimum)
             return result
         }
-        let accent = readable(RGBColor(ghosttyHex: ansi[4])!)
-        let elevated = sidebar.mixed(with: target, amount: 0.06)
+        let accent = readable(tokens.seed)
+        // 外壳悬停/凹槽轻微靠向次级柔色块；混太重会和正文底板拉开，单一文字色无法两边都够对比。
+        let elevated = sidebar.mixed(with: tokens.secondaryFill, amount: isDark ? 0.20 : 0.14)
+        let track = sidebar.mixed(with: tokens.secondaryFill, amount: isDark ? 0.26 : 0.18)
         let selection = sidebar.mixed(with: accent, amount: isDark ? 0.18 : 0.12)
         func readableOnControls(_ color: RGBColor) -> RGBColor {
             var result = readable(color)
             for background in [elevated, selection] {
-                result = RGBColor.ensureContrast(result, against: background, toward: target, minimum: 4.5)
+                let toward = black.contrastRatio(with: background) > white.contrastRatio(with: background) ? black : white
+                result = RGBColor.ensureContrast(result, against: background, toward: toward, minimum: 4.5)
             }
             return result
         }
@@ -116,6 +341,7 @@ struct TerminalThemeColors: Equatable {
         chrome.secondary = readableOnControls(text.mixed(with: surface, amount: 0.32)).color
         chrome.tertiary = chrome.secondary
         chrome.elevated = elevated.color
+        chrome.trackFill = track.color
         chrome.hairline = sidebar.mixed(with: text, amount: 0.18).color
         chrome.accent = accent.color
         chrome.accentFill = selection.color
@@ -128,53 +354,75 @@ struct TerminalThemeColors: Equatable {
         chrome.danger = readable(RGBColor(ghosttyHex: ansi[1])!).color
         chrome.warning = readable(RGBColor(ghosttyHex: ansi[3])!).color
         chrome.success = readable(RGBColor(ghosttyHex: ansi[2])!).color
+        chrome.primarySelectionFill = tokens.primaryFill.color
+        chrome.primarySelectionText = tokens.primaryText.color
+        chrome.primarySelectionSecondary = tokens.primarySecondary.color
+        chrome.secondarySelectionFill = tokens.secondaryFill.color
+        chrome.secondarySelectionText = tokens.secondaryText.color
+        chrome.secondarySelectionSecondary = tokens.secondarySecondary.color
+        chrome.inactiveSelectionFill = tokens.inactiveFill.color
+        chrome.inactiveSelectionText = tokens.inactiveText.color
+        chrome.inactiveSelectionSecondary = tokens.inactiveSecondary.color
         return chrome
-    }
-
-    static func system(isDark: Bool) -> TerminalThemeColors {
-        let colors = AppTheme.colors(isDark: isDark)
-        return TerminalThemeColors(
-            background: colors.background, foreground: colors.foreground,
-            cursor: colors.accent, cursorText: colors.background,
-            selection: colors.selection,
-            selectionText: SystemTheme.hex(.selectedTextColor, isDark: isDark, over: .selectedTextBackgroundColor),
-            ansi: colors.ansi
-        )
     }
 }
 
 struct TerminalThemeDescriptor: Identifiable, Equatable {
-    static let defaultID = "default"
-    static let system = TerminalThemeDescriptor(id: TerminalThemeDescriptor.defaultID, name: "", palette: nil)
-
     let id: String
     let name: String
-    let palette: TerminalThemeColors?
-    var isDefault: Bool { id == TerminalThemeDescriptor.defaultID }
-    var displayName: String { isDefault ? String(localized: "Default") : name }
-
-    func colors(interfaceIsDark: Bool) -> TerminalThemeColors {
-        palette ?? TerminalThemeColors.system(isDark: interfaceIsDark)
-    }
-
-    func isDark(interfaceIsDark: Bool) -> Bool {
-        palette?.isDark ?? interfaceIsDark
-    }
+    let palette: TerminalThemeColors
+    var displayName: String { name }
+    var isDark: Bool { palette.isDark }
 
     func matchesAppearance(isDark: Bool) -> Bool {
-        palette == nil || palette?.isDark == isDark
+        palette.isDark == isDark
     }
 
     var configuration: TerminalTheme {
-        if let palette {
-            return TerminalTheme(light: palette.configuration, dark: palette.configuration)
-        }
-        return TerminalTheme(light: TerminalThemeColors.system(isDark: false).configuration,
-                             dark: TerminalThemeColors.system(isDark: true).configuration)
+        TerminalTheme(light: palette.configuration, dark: palette.configuration)
     }
 }
 
 struct TerminalThemeCatalog {
+    static let defaultLightName = "GitHub Light Default"
+    static let defaultDarkName = "Ghostty Default Style Dark"
+    static let defaultLightID = "ghostty:" + defaultLightName
+    static let defaultDarkID = "ghostty:" + defaultDarkName
+
+    static func defaultID(isDark: Bool) -> String {
+        isDark ? defaultDarkID : defaultLightID
+    }
+
+    /// 优先从包内加载默认 Ghostty 主题；仅在资源目录损坏的极端异常下使用内联静态色板。
+    static func fallbackDefaultTheme(isDark: Bool) -> TerminalThemeDescriptor {
+        let id = defaultID(isDark: isDark)
+        if let loaded = loadTheme(id: id) { return loaded }
+        if isDark {
+            return TerminalThemeDescriptor(
+                id: defaultDarkID,
+                name: defaultDarkName,
+                palette: TerminalThemeColors(
+                    background: "282C34", foreground: "FFFFFF",
+                    cursor: "FFFFFF", cursorText: "353A44",
+                    selection: "FFFFFF", selectionText: "282C34",
+                    ansi: ["1D1F21", "CC6566", "B6BD68", "F0C674", "82A2BE", "B294BB", "8ABEB7", "C4C8C6",
+                           "666666", "D54E53", "B9CA4B", "E7C547", "7AA6DA", "C397D8", "70C0B1", "EAEAEA"]
+                )
+            )
+        }
+        return TerminalThemeDescriptor(
+            id: defaultLightID,
+            name: defaultLightName,
+            palette: TerminalThemeColors(
+                background: "FFFFFF", foreground: "1F2328",
+                cursor: "0969DA", cursorText: "3C9CFF",
+                selection: "1F2328", selectionText: "FFFFFF",
+                ansi: ["24292F", "CF222E", "116329", "4D2D00", "0969DA", "8250DF", "1B7C83", "6E7781",
+                       "57606A", "A40E26", "1A7F37", "633C01", "218BFF", "A475F9", "3192AA", "8C959F"]
+            )
+        )
+    }
+
     static let shared: TerminalThemeCatalog = {
         let signpost = LaunchSignpost.signposter.beginInterval("Theme Catalog")
         defer { LaunchSignpost.signposter.endInterval("Theme Catalog", signpost) }
@@ -184,7 +432,10 @@ struct TerminalThemeCatalog {
             }
             return try TerminalThemeCatalog(directory: directory)
         } catch {
-            return TerminalThemeCatalog(themes: [.system], issue: error.localizedDescription)
+            return TerminalThemeCatalog(
+                themes: [fallbackDefaultTheme(isDark: false), fallbackDefaultTheme(isDark: true)],
+                issue: error.localizedDescription
+            )
         }
     }()
 
@@ -206,14 +457,13 @@ struct TerminalThemeCatalog {
             try TerminalThemeCatalog.parse(name: file.deletingPathExtension().lastPathComponent,
                                            text: String(contentsOf: file, encoding: .utf8))
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        self.init(themes: [.system] + parsed)
+        self.init(themes: parsed)
     }
 
     func theme(id: String) -> TerminalThemeDescriptor? { byID[id] }
 
     /// Reads only this theme's file, so launch does not parse the whole catalog.
     static func loadTheme(id: String) -> TerminalThemeDescriptor? {
-        if id == TerminalThemeDescriptor.defaultID { return .system }
         let prefix = "ghostty:"
         let name = String(id.dropFirst(prefix.count))
         guard id.hasPrefix(prefix), !name.isEmpty, !name.contains("/"),
@@ -226,7 +476,6 @@ struct TerminalThemeCatalog {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return themes.filter { theme in
             let isMatch = query.isEmpty || theme.displayName.localizedStandardContains(query)
-                || (theme.isDefault && "Default".localizedStandardContains(query))
             guard isMatch else { return false }
             return theme.matchesAppearance(isDark: isDark)
         }
@@ -283,6 +532,8 @@ final class TerminalThemePreferences: ObservableObject {
     @Published private(set) var revision = 0
     @Published private(set) var error: String?
 
+    static let legacyDefaultID = "default"
+
     static func storageKey(isDark: Bool) -> String {
         "appearance.terminalTheme.shared." + (isDark ? "dark" : "light")
     }
@@ -297,6 +548,11 @@ final class TerminalThemePreferences: ObservableObject {
         return theme
     }
 
+    static func defaultTheme(isDark: Bool) -> TerminalThemeDescriptor {
+        TerminalThemePreferences.theme(id: TerminalThemeCatalog.defaultID(isDark: isDark))
+            ?? TerminalThemeCatalog.fallbackDefaultTheme(isDark: isDark)
+    }
+
     static func selected(isDark: Bool? = nil,
                          defaults: UserDefaults = .standard) -> TerminalThemeDescriptor {
         let isDark = isDark ?? TerminalAppearance.stored(defaults: defaults).resolvesDark()
@@ -305,22 +561,28 @@ final class TerminalThemePreferences: ObservableObject {
                   theme.matchesAppearance(isDark: isDark) else { return nil }
             return theme
         }
-        // 共用配置一旦保存（包括默认），就不再读取旧的本地／远程选择。
+        // 共用配置一旦保存（包括旧版 "default"），就不再读取旧的本地／远程选择。
         if let id = defaults.string(forKey: TerminalThemePreferences.storageKey(isDark: isDark)) {
-            // 旧版本允许混用；不匹配的选择回到该外观的默认主题。
-            return matchingTheme(id) ?? .system
+            if id == TerminalThemePreferences.legacyDefaultID {
+                return TerminalThemePreferences.defaultTheme(isDark: isDark)
+            }
+            // 旧版本允许混用；不匹配或未知选择回到该外观的默认 Ghostty 主题。
+            return matchingTheme(id) ?? TerminalThemePreferences.defaultTheme(isDark: isDark)
         }
         // 合并时优先沿用本地配置；没有匹配选择时再读取远程配置。
         for target in ["local", "remote"] {
             let key = "appearance.terminalTheme." + target
             let savedID = defaults.string(forKey: key + (isDark ? ".dark" : ".light"))
             // 更早版本保存的裸主题名不参与迁移，避免复活已废弃的选择。
-            let configuredID = savedID.flatMap { $0 == TerminalThemeDescriptor.defaultID || $0.hasPrefix("ghostty:") ? $0 : nil }
+            let configuredID = savedID.flatMap { $0 == TerminalThemePreferences.legacyDefaultID || $0.hasPrefix("ghostty:") ? $0 : nil }
+            if configuredID == TerminalThemePreferences.legacyDefaultID {
+                return TerminalThemePreferences.defaultTheme(isDark: isDark)
+            }
             if let theme = matchingTheme(configuredID ?? defaults.string(forKey: key)) {
                 return theme
             }
         }
-        return .system
+        return TerminalThemePreferences.defaultTheme(isDark: isDark)
     }
 
     @discardableResult
@@ -354,13 +616,14 @@ final class TerminalThemePreferences: ObservableObject {
 
     @discardableResult
     func reset() -> Bool {
-        if let issue = GhosttyRuntime.applyTheme(.system,
-                                                interfaceIsDark: TerminalAppearance.stored().resolvesDark()) {
+        let interfaceIsDark = TerminalAppearance.stored().resolvesDark()
+        let activeDefault = TerminalThemePreferences.defaultTheme(isDark: interfaceIsDark)
+        if let issue = GhosttyRuntime.applyTheme(activeDefault, interfaceIsDark: interfaceIsDark) {
             error = issue
             return false
         }
         for isDark in [false, true] {
-            UserDefaults.standard.set(TerminalThemeDescriptor.defaultID,
+            UserDefaults.standard.set(TerminalThemeCatalog.defaultID(isDark: isDark),
                                       forKey: TerminalThemePreferences.storageKey(isDark: isDark))
         }
         AppearanceDriver.shared.reapply()

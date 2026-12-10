@@ -111,20 +111,29 @@ private struct PinnedLocationRow: View {
     let selected: Bool
     var open: () -> Void
     @Environment(\.windowChrome) private var chrome
+    @Environment(\.controlActiveState) private var controlActiveState
+    @State private var isHovered = false
 
     var body: some View {
+        let isActive = controlActiveState != .inactive
+        let rowChrome = chrome.sessionRowChrome(isSelected: selected, isActive: isActive)
         Button(action: open) {
             HStack(spacing: 9) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: title).font(.system(size: 14, weight: selected ? .semibold : .regular))
                         .lineLimit(1).truncationMode(.middle)
-                    Text(verbatim: LocalTerminal.displayPath(item.path)).font(.system(size: 12)).foregroundStyle(chrome.secondary)
+                    Text(verbatim: LocalTerminal.displayPath(item.path)).font(.system(size: 12)).foregroundStyle(rowChrome.secondary)
                         .lineLimit(1).truncationMode(.middle)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.padding(.horizontal, SidebarLayout.contentInset).frame(height: SidebarLayout.rowHeight).contentShape(Rectangle())
         }.buttonStyle(FamilyButtonStyle()).help(item.path).accessibilityAddTraits(selected ? [.isSelected] : [])
-        .foregroundStyle(chrome.text)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(selected ? chrome.rowSelection(active: true) : Color.clear))
+        .foregroundStyle(rowChrome.text)
+        .background(
+            RoundedRectangle(cornerRadius: Theme.Radius.control)
+                .fill(selected ? chrome.primarySelection(isActive: isActive)
+                      : (isHovered ? chrome.hoverFill : Color.clear))
+        )
+        .onHover { isHovered = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("locations.row." + item.path)
     }

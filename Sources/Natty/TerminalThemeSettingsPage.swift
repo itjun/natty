@@ -113,22 +113,37 @@ struct TerminalThemeSettingsPage: View {
 
     private func themeCard(_ theme: TerminalThemeDescriptor) -> some View {
         let selected = TerminalThemePreferences.selected(isDark: appearance.interfaceIsDark).id == theme.id
-        let colors = theme.colors(interfaceIsDark: appearance.interfaceIsDark)
+        let colors = theme.palette
         return Button {
             preferences.select(theme.id)
         } label: {
-            TerminalThemePreview(colors: colors, title: theme.displayName, isSelected: selected)
-                .contentShape(Rectangle())
+            VStack(alignment: .leading, spacing: 6) {
+                TerminalThemePreview(colors: colors)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: SettingsLayout.cardRadius)
+                            .strokeBorder(focusedTheme == theme.id ? chrome.lineStrong : .clear, lineWidth: 1)
+                            .padding(-SettingsLayout.themeGridFocusInset).allowsHitTesting(false)
+                    }
+                HStack(spacing: Theme.Space.s) {
+                    Text(verbatim: theme.displayName)
+                        .font(.system(size: 14, weight: .semibold))
+                        .lineLimit(1).truncationMode(.tail)
+                    if selected {
+                        Label("In Use", systemImage: "checkmark")
+                            .font(Theme.Font.rowMeta)
+                            .foregroundStyle(chrome.accent)
+                            .fixedSize()
+                    }
+                }
+                .foregroundStyle(chrome.text)
+                .frame(height: 20, alignment: .leading)
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(FamilyPlainButtonStyle())
         .focusable()
         .focusEffectDisabled()
         .focused($focusedTheme, equals: theme.id)
-        .overlay {
-            RoundedRectangle(cornerRadius: SettingsLayout.cardRadius)
-                .strokeBorder(focusedTheme == theme.id ? chrome.lineStrong : .clear, lineWidth: 1)
-                .padding(-SettingsLayout.themeGridFocusInset).allowsHitTesting(false)
-        }
         .onKeyPress(keys: [.space, .return]) { _ in
             preferences.select(theme.id)
             return .handled
@@ -142,84 +157,79 @@ struct TerminalThemeSettingsPage: View {
 }
 
 struct TerminalThemePreview: View {
-    @Environment(\.isShellTransparent) private var isShellTransparent
-    private static let sampleRadius: CGFloat = 10
-    private static let sampleInset: CGFloat = 5
-    private static let outerRadius = sampleRadius + sampleInset
     private static let sampleFontSize = CGFloat(TerminalDefaults.defaultFontSize)
     let colors: TerminalThemeColors
-    let title: String
-    var isSelected = false
 
     private func color(_ hex: String) -> Color { RGBColor(ghosttyHex: hex)!.color }
     private func ansi(_ index: Int) -> Color { color(colors.ansi[index]) }
 
     var body: some View {
-        let chrome = colors.workspaceChrome
-        VStack(alignment: .leading, spacing: Theme.Space.xs) {
-            HStack(spacing: Theme.Space.s) {
-                Text(verbatim: title)
-                    .font(.system(size: 14, weight: .semibold))
-                    .lineLimit(1).truncationMode(.tail)
-                if isSelected {
-                    Label("In Use", systemImage: "checkmark")
-                        .font(Theme.Font.rowMeta)
-                        .foregroundStyle(chrome.accent)
-                        .fixedSize()
-                }
+        sample
+            .padding(.vertical, Theme.Space.s)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(color(colors.background))
+            .clipShape(RoundedRectangle(cornerRadius: SettingsLayout.cardRadius))
+            .overlay {
+                RoundedRectangle(cornerRadius: SettingsLayout.cardRadius)
+                    .strokeBorder((colors.isDark ? Color.white : Color.black).opacity(colors.isDark ? 0.08 : 0.12),
+                                  lineWidth: 1)
             }
-            .foregroundStyle(chrome.text)
-            .frame(height: 20)
-
-            sample
-                .frame(maxHeight: .infinity)
-        }
-        .padding(.horizontal, Theme.Space.m)
-        .padding(.vertical, Theme.Space.s)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(TerminalCardFill(color: chrome.readingBackground))
-        .clipShape(RoundedRectangle(cornerRadius: Self.sampleRadius))
-        .padding(Self.sampleInset)
-        .background {
-            ShellBackdrop(isTransparent: isShellTransparent, isDark: chrome.isDark,
-                          usesTerminalBackground: true, showsTerminalCards: true, chrome: chrome)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: Self.outerRadius))
-        .aspectRatio(SettingsLayout.themePreviewAspectRatio, contentMode: .fit)
-        .accessibilityHidden(true)
+            .aspectRatio(SettingsLayout.themePreviewAspectRatio, contentMode: .fit)
+            .accessibilityHidden(true)
     }
 
     private var sample: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xs) {
             VStack(alignment: .leading, spacing: 0) {
-                line(("~/project ", 4), ("(main) ", 2), (" $ ls", nil))
-                line(("src/  ", 4), ("README.md  ", nil), ("run.sh", 2))
+                line(.ansi("~/project ", 4), .ansi("(main) ", 2), .text(" $ ls"))
+                line(.ansi("src/  ", 4), .text("README.md  "), .ansi("run.sh", 2))
             }
-            line(("12  ", 7), ("def ", 5), ("greet", 4), ("(name: str):", nil))
+            line(.ansi("12  ", 7), .ansi("def ", 5), .ansi("greet", 4), .selection("(name: str):"))
             VStack(alignment: .leading, spacing: 0) {
-                line(("CPU", 6), ("[", nil), ("|||||", 2), ("    12.5%]", nil))
-                line(("  PID  CPU%  Command", 0))
-                    .background(ansi(2))
-                line(("  421   2.1  python", 0))
-                    .background(ansi(6))
+                line(.ansi("CPU", 6), .text("["), .ansi("|||||", 2), .text("    12.5%]"))
+                line(.ansi("  PID  CPU%  Command", 0), fill: ansi(2))
+                line(.ansi("  421   2.1  python", 0), fill: ansi(6))
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .font(.system(size: Self.sampleFontSize, design: .monospaced))
         .foregroundStyle(color(colors.foreground))
         .lineLimit(1)
         .minimumScaleFactor(0.8)
     }
 
-    private func line(_ spans: (String, Int?)...) -> some View {
+    private enum SampleSpan {
+        case text(String)
+        case ansi(String, Int)
+        case selection(String)
+
+        var content: String {
+            switch self {
+            case .text(let text), .ansi(let text, _), .selection(let text): return text
+            }
+        }
+    }
+
+    private func line(_ spans: SampleSpan..., fill: Color? = nil) -> some View {
+        let selectionBackground = color(colors.selection)
+        let selectionForeground = color(colors.selectionText)
         let text = spans.reduce(into: AttributedString()) { line, span in
-            var fragment = AttributedString(span.0)
-            if let colorIndex = span.1 {
+            var fragment = AttributedString(span.content)
+            switch span {
+            case .text:
+                break
+            case .ansi(_, let colorIndex):
                 fragment.foregroundColor = ansi(colorIndex)
+            case .selection:
+                fragment.backgroundColor = selectionBackground
+                fragment.foregroundColor = selectionForeground
             }
             line.append(fragment)
         }
         return Text(text)
-            .frame(height: Self.sampleFontSize + 4)
+            .padding(.horizontal, Theme.Space.m)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: Self.sampleFontSize + 4)
+            .background(fill ?? Color.clear)
     }
 }

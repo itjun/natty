@@ -303,6 +303,7 @@ struct FileTabButton: View {
     var groupID: UUID
     @ObservedObject var tabDrag: FileTabDragTracker
     @Environment(\.windowChrome) private var chrome
+    @Environment(\.controlActiveState) private var controlActiveState
     @State private var hovering = false
     private static let closeSize: CGFloat = 14
     private static let rowHeight = SidebarLayout.rowHeight
@@ -321,9 +322,11 @@ struct FileTabButton: View {
 
     private var canClose: Bool { column.isRemote || workspace.localLocations.count > 1 }
 
+    private var isSelected: Bool { dragging || active }
+
     private var fill: Color {
-        if dragging || active { return chrome.rowSelection(active: true) }
-        return hovering ? chrome.elevated : Color.clear
+        if isSelected { return chrome.primarySelection(isActive: controlActiveState != .inactive) }
+        return hovering ? chrome.hoverFill : Color.clear
     }
 
     private var isInsertionBelow: Bool? {
@@ -335,6 +338,7 @@ struct FileTabButton: View {
     }
 
     var body: some View {
+        let rowChrome = chrome.sessionRowChrome(isSelected: isSelected, isActive: controlActiveState != .inactive)
         HStack(spacing: 9) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: title)
@@ -343,17 +347,18 @@ struct FileTabButton: View {
                     .truncationMode(.middle)
                 Text(verbatim: column.savedPath ?? column.title)
                     .font(.system(size: 12))
-                    .foregroundStyle(chrome.secondary)
+                    .foregroundStyle(rowChrome.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Image(systemName: "xmark")
                 .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(rowChrome.text)
                 .frame(width: Self.closeSize, height: Self.closeSize)
                 .opacity(hovering && canClose ? 1 : 0)
         }
-        .foregroundStyle(chrome.text)
+        .foregroundStyle(rowChrome.text)
         .padding(.horizontal, SidebarLayout.contentInset)
         .frame(maxWidth: .infinity)
         .frame(height: Self.rowHeight)

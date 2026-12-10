@@ -108,7 +108,7 @@ enum GhosttyRuntime {
             theme: theme.configuration,
             terminalConfiguration: GhosttyRuntime.terminalConfiguration(settings: TerminalSettings.load())
         )
-        controller.setColorScheme(theme.isDark(interfaceIsDark: isDark) ? .dark : .light)
+        controller.setColorScheme(theme.isDark ? .dark : .light)
         return controller
     }
 
@@ -169,7 +169,7 @@ enum GhosttyRuntime {
 
     /// Validation precedes preference/UI changes; no surface or process is recreated.
     static func applyTheme(_ theme: TerminalThemeDescriptor, interfaceIsDark: Bool) -> String? {
-        let dark = theme.isDark(interfaceIsDark: interfaceIsDark)
+        let dark = theme.isDark
         guard controller.applyTheme(theme.configuration, colorScheme: dark ? .dark : .light) else {
             return String(localized: "Could not apply theme. Your previous theme is still in use.")
         }
@@ -421,8 +421,8 @@ final class TerminalProcessHost {
     func updateHostedColors() {
         let interfaceIsDark = TerminalAppearance.stored().resolvesDark()
         let theme = TerminalThemePreferences.selected(isDark: interfaceIsDark)
-        let colors = theme.colors(interfaceIsDark: interfaceIsDark)
-        var data = Data([theme.isDark(interfaceIsDark: interfaceIsDark) ? 1 : 0])
+        let colors = theme.palette
+        var data = Data([theme.isDark ? 1 : 0])
         for hex in [colors.foreground, colors.background, colors.cursor] + colors.ansi {
             guard let color = RGBColor(ghosttyHex: hex) else { return }
             data.append(contentsOf: [color.red, color.green, color.blue].map { UInt8(clamping: Int(($0 * 255).rounded())) })
@@ -1940,8 +1940,7 @@ struct SSHTerminalView: NSViewRepresentable {
     }
 
     private func applyAppearance(_ view: SSHTerminalNSView, dark: Bool) {
-        let resolvedDark = TerminalThemePreferences.selected(isDark: AppearanceDriver.shared.interfaceIsDark)
-            .isDark(interfaceIsDark: AppearanceDriver.shared.interfaceIsDark)
+        let resolvedDark = TerminalThemePreferences.selected(isDark: AppearanceDriver.shared.interfaceIsDark).isDark
         view.applyTerminalAppearance(dark: resolvedDark)
     }
 

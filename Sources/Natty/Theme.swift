@@ -289,6 +289,16 @@ struct WindowChrome: Equatable {
     var focus: Color
     var selection: Color
     var lineStrong: Color
+    var primarySelectionFill: Color
+    var primarySelectionText: Color
+    var primarySelectionSecondary: Color
+    var secondarySelectionFill: Color
+    var secondarySelectionText: Color
+    var secondarySelectionSecondary: Color
+    var inactiveSelectionFill: Color
+    var inactiveSelectionText: Color
+    var inactiveSelectionSecondary: Color
+    var trackFill: Color
 
     /// 通知保留系统中性底色，浅色下比窗口标题背景更轻，深色下仍有清楚的层次。
     var notificationBackground: Color {
@@ -297,24 +307,42 @@ struct WindowChrome: Equatable {
 
     var hoverFill: Color { elevated }
 
+    func primarySelection(isActive: Bool) -> Color {
+        isActive ? primarySelectionFill : inactiveSelectionFill
+    }
+
+    func secondarySelection(isActive: Bool) -> Color {
+        isActive ? secondarySelectionFill : inactiveSelectionFill
+    }
+
     func rowSelection(active: Bool) -> Color {
-        if isThemeTinted { return active ? accentFill : elevated }
-        return active ? accentFill : SystemTheme.color(.unemphasizedSelectedContentBackgroundColor, isDark: isDark)
+        secondarySelection(isActive: active)
     }
 
     func sessionSelection(isActive: Bool) -> Color {
-        if isThemeTinted { return isActive ? accentFill : elevated }
-        return SystemTheme.color(isActive ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor,
-                          isDark: isDark)
+        primarySelection(isActive: isActive)
     }
 
     func sessionRowChrome(isSelected: Bool, isActive: Bool) -> WindowChrome {
         guard isSelected else { return self }
         var row = self
-        row.text = isThemeTinted ? text : SystemTheme.color(
-            isActive ? .alternateSelectedControlTextColor : .unemphasizedSelectedTextColor, isDark: isDark)
-        row.secondary = row.text
-        row.tertiary = row.text
+        row.text = isActive ? primarySelectionText : inactiveSelectionText
+        row.secondary = isActive ? primarySelectionSecondary : inactiveSelectionSecondary
+        row.tertiary = row.secondary
+        row.accent = row.text
+        row.danger = row.text
+        row.warning = row.text
+        row.success = row.text
+        return row
+    }
+
+    func secondaryRowChrome(isSelected: Bool, isActive: Bool) -> WindowChrome {
+        guard isSelected else { return self }
+        var row = self
+        row.text = isActive ? secondarySelectionText : inactiveSelectionText
+        row.secondary = isActive ? secondarySelectionSecondary : inactiveSelectionSecondary
+        row.tertiary = row.secondary
+        row.accent = row.text
         row.danger = row.text
         row.warning = row.text
         row.success = row.text
@@ -361,6 +389,16 @@ struct WindowChrome: Equatable {
         focus = SystemTheme.color(.keyboardFocusIndicatorColor, isDark: isDark)
         selection = accentFill
         lineStrong = SystemTheme.color(.controlTextColor, isDark: isDark)
+        primarySelectionFill = SystemTheme.color(.selectedContentBackgroundColor, isDark: isDark)
+        primarySelectionText = SystemTheme.color(.alternateSelectedControlTextColor, isDark: isDark)
+        primarySelectionSecondary = primarySelectionText
+        secondarySelectionFill = accentFill
+        secondarySelectionText = selectionText
+        secondarySelectionSecondary = secondary
+        inactiveSelectionFill = SystemTheme.color(.unemphasizedSelectedContentBackgroundColor, isDark: isDark)
+        inactiveSelectionText = SystemTheme.color(.unemphasizedSelectedTextColor, isDark: isDark)
+        inactiveSelectionSecondary = inactiveSelectionText
+        trackFill = elevated
 
     }
 
@@ -424,6 +462,54 @@ struct RGBColor {
             steps += 1
         }
         return adjusted
+    }
+
+    struct HSV {
+        var hue: Double
+        var saturation: Double
+        var value: Double
+    }
+
+    var hsv: HSV {
+        let r = min(max(red, 0), 1)
+        let g = min(max(green, 0), 1)
+        let b = min(max(blue, 0), 1)
+        let maxC = max(r, max(g, b))
+        let minC = min(r, min(g, b))
+        let delta = maxC - minC
+        let saturation = maxC > 0 ? delta / maxC : 0
+        var hue = 0.0
+        if delta > 0 {
+            if maxC == r {
+                hue = ((g - b) / delta).truncatingRemainder(dividingBy: 6)
+            } else if maxC == g {
+                hue = (b - r) / delta + 2
+            } else {
+                hue = (r - g) / delta + 4
+            }
+            hue /= 6
+            if hue < 0 { hue += 1 }
+        }
+        return HSV(hue: hue, saturation: saturation, value: maxC)
+    }
+
+    init(hue: Double, saturation: Double, value: Double) {
+        let h = ((hue.truncatingRemainder(dividingBy: 1)) + 1).truncatingRemainder(dividingBy: 1) * 6
+        let s = min(max(saturation, 0), 1)
+        let v = min(max(value, 0), 1)
+        let c = v * s
+        let x = c * (1 - abs(h.truncatingRemainder(dividingBy: 2) - 1))
+        let m = v - c
+        let (r, g, b): (Double, Double, Double)
+        switch Int(floor(h)) % 6 {
+        case 0: (r, g, b) = (c, x, 0)
+        case 1: (r, g, b) = (x, c, 0)
+        case 2: (r, g, b) = (0, c, x)
+        case 3: (r, g, b) = (0, x, c)
+        case 4: (r, g, b) = (x, 0, c)
+        default: (r, g, b) = (c, 0, x)
+        }
+        self.init(red: r + m, green: g + m, blue: b + m)
     }
 }
 

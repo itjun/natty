@@ -327,17 +327,22 @@ import SwiftUI
         view.cacheDisplay(in: view.bounds, to: bitmap)
         // 1x 显示密度时 (20, 20) 会落在标题字形上；顶部中央留白才是背景。
         let pixel = bitmap.colorAt(x: bitmap.pixelsWide / 2, y: 8)!
-        let chrome = WindowChrome(isDark: dark)
+        let chrome = notification ? WindowChrome.resolve(isDark: dark) : WindowChrome.workspace(isDark: dark)
         // cacheDisplay is tagged with the display ICC profile; compare in that
         // space instead of interpreting those channels as untagged sRGB.
         let expected = NSColor(notification ? chrome.notificationBackground : chrome.background).usingColorSpace(bitmap.colorSpace)!
         expect(abs(pixel.redComponent - expected.redComponent) < 0.03 && abs(pixel.greenComponent - expected.greenComponent) < 0.03 && abs(pixel.blueComponent - expected.blueComponent) < 0.03, "\(name): \(dark ? "dark" : "light") surface, actual \(pixel)")
-        let expectedText = NSColor(chrome.text).usingColorSpace(.sRGB)!
+        let expectedChromeText = NSColor(chrome.text).usingColorSpace(.sRGB)!
+        let expectedSystemText = NSColor(SystemTheme.color(.labelColor, isDark: dark)).usingColorSpace(.sRGB)!
         for object in elements(view) {
             let color: NSColor?
-            if let field = object as? CommandLiteralTextField { color = field.textColor }
-            else if let editor = object as? CommandLiteralTextView { color = editor.textColor }
-            else if let field = object as? FamilyNativeTextField { color = field.textColor }
+            let expectedText: NSColor
+            if let field = object as? CommandLiteralTextField { color = field.textColor; expectedText = expectedSystemText }
+            else if let editor = object as? CommandLiteralTextView {
+                color = editor.textColor
+                expectedText = editor.isFieldEditor ? expectedSystemText : expectedChromeText
+            }
+            else if let field = object as? FamilyNativeTextField { color = field.textColor; expectedText = expectedSystemText }
             else { continue }
             var resolved: NSColor?
             (object as? NSView)?.effectiveAppearance.performAsCurrentDrawingAppearance {
@@ -380,7 +385,7 @@ private struct AuditHost: View {
     @ObservedObject private var appearance = AppearanceDriver.shared
     var body: some View {
         Color.clear.familySheet(isPresented: $presented, width: width, height: height) { content }
-            .environment(\.windowChrome, WindowChrome(isDark: appearance.isDark))
+            .environment(\.windowChrome, WindowChrome.workspace(isDark: appearance.isDark))
             .preferredColorScheme(appearance.interfaceColorScheme)
     }
 }

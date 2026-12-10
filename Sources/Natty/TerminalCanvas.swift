@@ -231,7 +231,7 @@ struct TerminalCanvas: View {
                         directory: tab.isLocal ? tab.directory : nil,
                         remoteDirectory: tab.remoteDirectory,
                         environment: ShellIntegrationEnvironment.merged(model.launchEnvironment, overrides: tab.creationEnvironment),
-                        dark: theme.isDark(interfaceIsDark: interfaceIsDark),
+                        dark: theme.isDark,
                         initialFontSize: tab.creationFontSize,
                         restoration: tab.restoration,
                         isPresented: visible && window.section == .terminals && !window.presentation.filesVisible,
@@ -469,7 +469,7 @@ struct TerminalCanvas: View {
     }
 
     private func themedPaneChrome(_ theme: TerminalThemeDescriptor) -> WindowChrome {
-        theme.colors(interfaceIsDark: interfaceIsDark).paneChrome
+        theme.palette.paneChrome
     }
 
     private func terminalHeader(_ tab: TerminalTab, chrome: WindowChrome, isDimmed: Bool) -> some View {

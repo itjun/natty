@@ -35,8 +35,7 @@ struct RootView: View {
     }
 
     private var sidebarHoverFill: Color {
-        Color(nsColor: NSColor(sidebarChrome.sidebarBackground).blended(
-            withFraction: 0.08, of: sidebarChrome.isDark ? .white : .black)!)
+        sidebarChrome.hoverFill
     }
 
 
@@ -250,18 +249,7 @@ struct RootView: View {
 
     private func navigationRow(_ title: LocalizedStringKey, symbol: String, active: Bool,
                                action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                Image(systemName: symbol).font(.system(size: 16)).frame(width: 20)
-                    .foregroundStyle(active ? sidebarChrome.selectionText : sidebarChrome.secondary)
-                Text(title).font(.system(size: 14, weight: active ? .semibold : .regular))
-                Spacer()
-            }
-            .foregroundStyle(active ? sidebarChrome.selectionText : sidebarChrome.text)
-            .padding(.horizontal, 12).frame(height: 40)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(active ? sidebarChrome.accentFill : Color.clear))
-            .contentShape(Rectangle())
-        }.buttonStyle(FamilyButtonStyle()).accessibilityAddTraits(active ? [.isSelected] : [])
+        SidebarNavigationRow(title: title, symbol: symbol, isSelected: active, action: action)
     }
 
     private var sidebarList: some View {
@@ -544,11 +532,6 @@ struct RootView: View {
             .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(rowFill(selected: selected && !row.isSplit,
                 hovered: hoveredTabID == row.panelID, tabID: row.focusedTabID))
                 .animation(isMotionReduced ? nil : .easeOut(duration: Theme.Motion.selectionDuration), value: selected))
-            .overlay {
-                RoundedRectangle(cornerRadius: Theme.Radius.control)
-                    .strokeBorder(selected && !row.isSplit ? selectionOutline : .clear, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
             .background(PanelRowAnchor(ids: row.leafIDs, relay: dropRelay))
             .background(QuickCommandCopyTarget(chrome: sidebarChrome) { id in
                 model.copyLibraryCommand(id, to: tab.isLocal ? .local : .host(tab.alias ?? ""), in: window)
@@ -605,11 +588,6 @@ struct RootView: View {
         .frame(height: SidebarLayout.rowHeight)
         .background(RoundedRectangle(cornerRadius: Theme.Radius.control)
             .fill(rowFill(selected: isSelected, hovered: hoveredTabID == tab.id, tabID: tab.id)))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.Radius.control)
-                .strokeBorder(isSelected ? selectionOutline : .clear, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
         .background(PanelRowAnchor(ids: [tab.id], relay: dropRelay, isPane: true))
         .overlay {
             TabDragHandle(
@@ -734,22 +712,15 @@ struct RootView: View {
             onRename: { beginWorkspaceRename(workspace) })
     }
 
-    private var selectionOutline: Color {
-        if sidebarChrome.isSystem { return contrast == .increased ? sidebarChrome.secondary : .clear }
-        return sidebarChrome.isDark ? sidebarChrome.accent.opacity(0.75) : .clear
-    }
-
     private func rowFill(selected: Bool, hovered: Bool, tabID: UUID) -> Color {
         if window.dropHighlight == .sidebarRow(tabID) || window.dropHighlight == .sidebar {
-            if selected && sidebarChrome.isSystem && !sidebarChrome.isDark {
+            if selected {
                 return sidebarChrome.sessionSelection(isActive: controlActiveState != .inactive)
             }
             return sidebarChrome.accent.opacity(0.28)
         }
         if selected {
-            if sidebarChrome.isSystem { return sidebarChrome.sessionSelection(isActive: controlActiveState != .inactive) }
-            guard sidebarChrome.isDark || controlActiveState != .inactive else { return sidebarChrome.hairline }
-            return sidebarChrome.accentFill
+            return sidebarChrome.sessionSelection(isActive: controlActiveState != .inactive)
         }
         if hovered {
             return sidebarHoverFill
@@ -783,6 +754,41 @@ struct RootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// 顶部主导航行（终端 / 文件 / 命令），采用次级饱满柔色块与零描边悬停态。
+private struct SidebarNavigationRow: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    let isSelected: Bool
+    let action: () -> Void
+    @Environment(\.windowChrome) private var chrome
+    @Environment(\.controlActiveState) private var controlActiveState
+    @State private var isHovered = false
+
+    var body: some View {
+        let isActive = controlActiveState != .inactive
+        let rowChrome = chrome.secondaryRowChrome(isSelected: isSelected, isActive: isActive)
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).font(.system(size: 16)).frame(width: 20)
+                    .foregroundStyle(isSelected ? rowChrome.text : chrome.secondary)
+                Text(title).font(.system(size: 14, weight: isSelected ? .semibold : .regular))
+                Spacer()
+            }
+            .foregroundStyle(rowChrome.text)
+            .padding(.horizontal, 12).frame(height: 40)
+            .background(
+                RoundedRectangle(cornerRadius: Theme.Radius.control)
+                    .fill(isSelected ? chrome.secondarySelection(isActive: isActive)
+                          : (isHovered ? chrome.hoverFill : Color.clear))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(FamilyButtonStyle())
+        .onHover { isHovered = $0 }
+        .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }
 

@@ -84,7 +84,7 @@ extension View {
     func familyFocusRing(_ focused: Bool) -> some View { self }
 }
 
-/// 系统主题行状态统一处理，非默认预设完全使用调用处的原有样式。
+/// 统一处理次级列表行的无描边动态主题色（活跃次级柔色块、失焦主题柔色块、悬停色块）。
 private struct DefaultRowSurface: ViewModifier {
     @Environment(\.windowChrome) private var chrome
     @Environment(\.controlActiveState) private var activeState
@@ -100,8 +100,8 @@ private struct DefaultRowSurface: ViewModifier {
         content
             .background {
                 RoundedRectangle(cornerRadius: radius)
-                    .fill(chrome.isSystem
-                          ? (selected ? chrome.rowSelection(active: activeState != .inactive) : hovered ? chrome.hoverFill : .clear)
+                    .fill(chrome.isThemeTinted || chrome.isSystem
+                          ? (selected ? chrome.secondarySelection(isActive: activeState != .inactive) : hovered ? chrome.hoverFill : .clear)
                           : legacyFill)
             }
             .onHover { hovered = $0 }

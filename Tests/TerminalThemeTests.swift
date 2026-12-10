@@ -9,10 +9,13 @@ enum TerminalThemeTests {
     static func run(defaults: UserDefaults, views: [SSHTerminalNSView], sessions: [InMemoryTerminalSession]) {
         let expect = FamilyAppearanceTests.expect
         let catalog = TerminalThemeCatalog.shared
-        expect(catalog.issue == nil && catalog.themes.count == 820, "819 bundled themes plus default")
-        expect(Set(catalog.themes.map(\.id)).count == 820, "unique theme IDs")
-        expect(Set(catalog.themes.dropFirst().map(\.name)).count == 819, "unique original names")
-        expect(catalog.themes.first?.isDefault == true, "default is first")
+        expect(catalog.issue == nil && catalog.themes.count == 819, "819 bundled Ghostty themes without virtual default")
+        expect(Set(catalog.themes.map(\.id)).count == 819, "unique theme IDs")
+        expect(Set(catalog.themes.map(\.name)).count == 819, "unique original names")
+        expect(catalog.theme(id: TerminalThemePreferences.legacyDefaultID) == nil, "virtual default theme is removed from catalog")
+        expect(catalog.theme(id: TerminalThemeCatalog.defaultLightID) != nil
+               && catalog.theme(id: TerminalThemeCatalog.defaultDarkID) != nil,
+               "bundled Ghostty default themes exist for both appearances")
         let frameBackdrop = ShellBackdropView(frame: CGRect(x: 0, y: 0, width: 64, height: 48))
         frameBackdrop.usesTerminalBackground = true
         // AppKit 首次显示后才把子视图的 backing layer 接入根层，离屏渲染也需完成这一步。
@@ -147,8 +150,8 @@ enum TerminalThemeTests {
                        "rendered glass frame remains opaque over the theme backing: " + name)
             }
         }
-        for theme in catalog.themes.dropFirst() {
-            let colors = theme.palette!
+        for theme in catalog.themes {
+            let colors = theme.palette
             expect(colors.ansi.count == 16, "complete ANSI: " + theme.name)
             let hexes = [colors.background, colors.foreground, colors.cursor, colors.cursorText, colors.selection, colors.selectionText] + colors.ansi
             expect(hexes.allSatisfy { $0.count == 6 && UInt32($0, radix: 16) != nil }, "complete palette: " + theme.name)
@@ -164,18 +167,81 @@ enum TerminalThemeTests {
             }
             expect(chrome.isDark == colors.isDark, "native controls follow theme brightness: " + theme.name)
             let base = Natty.RGBColor(ghosttyHex: colors.background)!
+            let backdrop = colors.effectiveBackdrop
+            let pane = colors.paneChrome
+            let primaryFill = rgb(NSColor(pane.primarySelectionFill))
+            let primaryText = rgb(NSColor(pane.primarySelectionText))
+            let primarySecondary = rgb(NSColor(pane.primarySelectionSecondary))
+            expect(primaryFill.contrastRatio(with: base) >= 2.0 && primaryFill.contrastRatio(with: backdrop) >= 1.7,
+                   "primary selection fill separates clearly from base and backdrop: " + theme.name)
+            expect(primaryText.contrastRatio(with: primaryFill) >= 4.5
+                   && primarySecondary.contrastRatio(with: primaryFill) >= 4.5,
+                   "primary selection text and subtitle meet WCAG AA: " + theme.name)
+            let activeSessionChrome = pane.sessionRowChrome(isSelected: true, isActive: true)
+            for fg in [activeSessionChrome.text, activeSessionChrome.secondary, activeSessionChrome.accent,
+                       activeSessionChrome.warning, activeSessionChrome.danger, activeSessionChrome.success] {
+                expect(rgb(NSColor(fg)).contrastRatio(with: primaryFill) >= 4.5,
+                       "active session row icons and text stay readable on primary selection: " + theme.name)
+            }
+            let secondaryFill = rgb(NSColor(pane.secondarySelectionFill))
+            let secondaryText = rgb(NSColor(pane.secondarySelectionText))
+            let secondarySecondary = rgb(NSColor(pane.secondarySelectionSecondary))
+            expect(secondaryFill.contrastRatio(with: base) >= 1.50 && secondaryFill.contrastRatio(with: backdrop) >= 1.32,
+                   "secondary soft selection separates clearly from base and backdrop: " + theme.name)
+            expect(secondaryText.contrastRatio(with: secondaryFill) >= 4.5
+                   && secondarySecondary.contrastRatio(with: secondaryFill) >= 4.5,
+                   "secondary selection text and subtitle meet WCAG AA: " + theme.name)
+            let inactiveFill = rgb(NSColor(pane.inactiveSelectionFill))
+            let inactiveText = rgb(NSColor(pane.inactiveSelectionText))
+            let inactiveSecondary = rgb(NSColor(pane.inactiveSelectionSecondary))
+            expect(inactiveFill.contrastRatio(with: base) >= (colors.isDark ? 1.32 : 1.20),
+                   "inactive selection remains distinct from base: " + theme.name)
+            expect(inactiveText.contrastRatio(with: inactiveFill) >= 4.5
+                   && inactiveSecondary.contrastRatio(with: inactiveFill) >= 4.5,
+                   "inactive selection text and subtitle meet WCAG AA: " + theme.name)
+            if colors.themeSeed.isChromatic {
+                expect(inactiveFill.hsv.saturation > 0.03,
+                       "chromatic theme inactive selection retains theme tint instead of pure gray: " + theme.name)
+            }
+            let hoverFill = rgb(NSColor(pane.hoverFill))
+            let trackFill = rgb(NSColor(pane.trackFill))
+            let contrastTarget = Natty.RGBColor(red: 0, green: 0, blue: 0).contrastRatio(with: base)
+                > Natty.RGBColor(red: 1, green: 1, blue: 1).contrastRatio(with: base)
+                ? Natty.RGBColor(red: 0, green: 0, blue: 0) : Natty.RGBColor(red: 1, green: 1, blue: 1)
+            let neutralHover = base.mixed(with: contrastTarget, amount: colors.isDark ? 0.07 : 0.05)
+            expect(hoverFill.contrastRatio(with: base) >= 1.05 && trackFill.contrastRatio(with: base) >= 1.08,
+                   "hover and track fills remain visible against base: " + theme.name)
+            expect(hoverFill.contrastRatio(with: base) <= secondaryFill.contrastRatio(with: base) + 0.02,
+                   "hover stays lighter than secondary selection: " + theme.name)
+            if colors.themeSeed.isChromatic {
+                func hueDistance(_ a: Double, _ b: Double) -> Double {
+                    let delta = abs(a - b)
+                    return min(delta, 1 - delta)
+                }
+                func rgbDelta(_ a: Natty.RGBColor, _ b: Natty.RGBColor) -> Double {
+                    abs(a.red - b.red) + abs(a.green - b.green) + abs(a.blue - b.blue)
+                }
+                let softHue = secondaryFill.hsv.hue
+                // 高饱和底色上，中性提亮仍可能很“艳”；以是否朝次级柔色块靠拢判断主题色相。
+                expect(hueDistance(hoverFill.hsv.hue, softHue) <= hueDistance(neutralHover.hsv.hue, softHue) + 0.002
+                       && rgbDelta(hoverFill, neutralHover) > 0.012,
+                       "chromatic theme hover shifts from neutral wash toward soft selection tint: " + theme.name)
+                expect(hueDistance(trackFill.hsv.hue, softHue) <= hueDistance(neutralHover.hsv.hue, softHue) + 0.002
+                       && rgbDelta(trackFill, neutralHover) > 0.012,
+                       "chromatic theme track shifts from neutral wash toward soft selection tint: " + theme.name)
+            }
             expect(colors.gradientColors.count == 4, "theme supplies frame and corner colors")
             checkSoftFrame(colors, name: theme.name)
-            expect(colors.paneChrome.background == base.color && colors.workspaceChrome.sidebarBackground == base.color,
+            expect(pane.background == base.color && colors.workspaceChrome.sidebarBackground == base.color,
                    "terminal and sidebar use the same theme base: " + theme.name)
         }
         for isDark in [false, true] {
-            let name = isDark ? "Default Dark" : "Default Light"
-            checkSoftFrame(.system(isDark: isDark), name: name)
-            checkRenderedFrame(name: name)
+            let defaultTheme = TerminalThemePreferences.defaultTheme(isDark: isDark)
+            checkSoftFrame(defaultTheme.palette, name: defaultTheme.name)
+            checkRenderedFrame(name: defaultTheme.name)
         }
         for name in ["Spring", "Argonaut"] {
-            let colors = catalog.themes.first { $0.name == name }!.palette!
+            let colors = catalog.themes.first { $0.name == name }!.palette
             checkSoftFrame(colors, name: name)
             checkRenderedFrame(name: name)
         }
@@ -190,14 +256,15 @@ enum TerminalThemeTests {
             checkRenderedFrame(name: "Saturated " + background)
             checkLightDirection(frameBackdrop, name: "Saturated " + background)
         }
-        expect(catalog.filtered(search: "", isDark: false).count == 183, "182 light themes plus default")
-        expect(catalog.filtered(search: "", isDark: true).count == 638, "637 dark themes plus default")
+        expect(catalog.filtered(search: "", isDark: false).count == 182, "182 light Ghostty themes")
+        expect(catalog.filtered(search: "", isDark: true).count == 637, "637 dark Ghostty themes")
         for isDark in [false, true] {
             expect(catalog.filtered(search: "", isDark: isDark).allSatisfy {
-                $0.isDefault || $0.palette!.isDark == isDark
+                $0.palette.isDark == isDark
             }, "catalog never offers a theme from the opposite appearance")
-            expect(catalog.filtered(search: "Default", isDark: isDark).first?.isDefault == true,
-                   "adaptive default is available in both appearances")
+            expect(catalog.filtered(search: "Default", isDark: isDark).contains {
+                $0.id == TerminalThemeCatalog.defaultID(isDark: isDark)
+            }, "default Ghostty theme is searchable in its appearance")
         }
         expect(catalog.filtered(search: "tOkYoNiGhT", isDark: true).contains { $0.name == "TokyoNight" }, "case insensitive search")
         expect(catalog.filtered(search: "Aardvark Ink", isDark: false).isEmpty, "search cannot bypass appearance matching")
@@ -206,8 +273,12 @@ enum TerminalThemeTests {
             _ = try TerminalThemeCatalog.parse(name: "invalid", text: "background = #FFFFFF")
             expect(false, "incomplete theme rejected")
         } catch {}
-        // 同一张未选中卡片更换候选主题时，外框也必须跟随卡片更新。
-        let preview = NSHostingView(rootView: TerminalThemePreview(colors: .system(isDark: false), title: "Default"))
+        // 扁平预览卡只铺候选主题实色背景，并展示选中色；不套 ShellBackdrop。
+        let defaultLight = TerminalThemePreferences.defaultTheme(isDark: false)
+        let defaultDark = TerminalThemePreferences.defaultTheme(isDark: true)
+        expect(defaultLight.id == TerminalThemeCatalog.defaultLightID && defaultDark.id == TerminalThemeCatalog.defaultDarkID,
+               "default themes resolve to GitHub Light Default and Ghostty Default Style Dark")
+        let preview = NSHostingView(rootView: TerminalThemePreview(colors: defaultLight.palette))
         let previewWidth = SettingsLayout.themeMaximumWidth
         let previewSize = CGSize(width: previewWidth, height: previewWidth / SettingsLayout.themePreviewAspectRatio)
         let previewWindow = NSWindow(contentRect: CGRect(origin: .zero, size: previewSize),
@@ -219,50 +290,57 @@ enum TerminalThemeTests {
             if let backdrop = view as? ShellBackdropView { return backdrop }
             return view.subviews.lazy.compactMap { findBackdrop(in: $0) }.first
         }
-        // 可见滚动条会占用栅格空间，覆盖略窄于列宽阈值的实际卡片。
+        func colorDistance(_ left: NSColor, _ right: NSColor) -> CGFloat {
+            max(abs(left.redComponent - right.redComponent), abs(left.greenComponent - right.greenComponent),
+                abs(left.blueComponent - right.blueComponent))
+        }
+        // 可见滚动条会占用栅格空间，覆盖略窄于列宽下限的实际卡片。
         for (themeID, width) in [("ghostty:Afterimage", CGFloat(255)),
                                  ("ghostty:Argonaut", previewWidth),
                                  ("ghostty:GitHub Light Default", previewWidth)] {
-            let candidate = catalog.theme(id: themeID)!.palette!
+            let candidate = catalog.theme(id: themeID)!.palette
             let previewSize = CGSize(width: width, height: width / SettingsLayout.themePreviewAspectRatio)
             previewWindow.setContentSize(previewSize)
-            preview.rootView = TerminalThemePreview(colors: candidate, title: themeID)
+            preview.rootView = TerminalThemePreview(colors: candidate)
             FamilyAppearanceTests.drain()
             preview.layoutSubtreeIfNeeded()
-            let backdrop = findBackdrop(in: preview)
-            expect(backdrop?.chrome == candidate.workspaceChrome && backdrop?.usesTerminalBackground == true
-                   && backdrop?.showsTerminalCards == true,
-                   "preview shows the candidate's workspace backdrop: " + themeID)
-            expect(backdrop?.bounds.size == previewSize, "preview backdrop fills the 3:2 card: " + themeID)
-            if let backdrop { checkLightDirection(backdrop, name: themeID) }
+            expect(findBackdrop(in: preview) == nil, "flat preview has no shell backdrop: " + themeID)
+            expect(preview.bounds.size == previewSize, "flat preview fills the 3:2 card: " + themeID)
 
             let bitmap = preview.bitmapImageRepForCachingDisplay(in: preview.bounds)!
             preview.cacheDisplay(in: preview.bounds, to: bitmap)
             let scale = CGFloat(bitmap.pixelsHigh) / previewSize.height
             let x = bitmap.pixelsWide - Int(20 * CGFloat(bitmap.pixelsWide) / previewSize.width)
-            // 在同一列取圆角以外的 5pt 外框及正文空白，确保样本文字下也透出候选主题。
-            let base = NSColor(candidate.workspaceChrome.readingBackground).usingColorSpace(bitmap.colorSpace)!
-            func distanceFromBase(y: CGFloat) -> CGFloat {
-                let pixel = bitmap.colorAt(x: x, y: Int(y * scale))!
-                return max(abs(pixel.redComponent - base.redComponent), abs(pixel.greenComponent - base.greenComponent),
-                           abs(pixel.blueComponent - base.blueComponent))
+            let base = NSColor(Natty.RGBColor(ghosttyHex: candidate.background)!.color).usingColorSpace(bitmap.colorSpace)!
+            let selection = NSColor(Natty.RGBColor(ghosttyHex: candidate.selection)!.color).usingColorSpace(bitmap.colorSpace)!
+            let selectionText = NSColor(Natty.RGBColor(ghosttyHex: candidate.selectionText)!.color).usingColorSpace(bitmap.colorSpace)!
+            // 顶部内边距仍是主题实色，透明窗口下也不透底。
+            let topPixel = bitmap.colorAt(x: x, y: Int(8 * scale))!
+            expect(colorDistance(topPixel, base) < 0.02, "flat preview uses the solid candidate background: " + themeID)
+            // 选中块同时带 selection 底与 selectionText 字，避免与前景色混淆。
+            var hasSelection = false
+            yLoop: for y in 0..<bitmap.pixelsHigh {
+                for px in 0..<bitmap.pixelsWide {
+                    guard let fill = bitmap.colorAt(x: px, y: y), colorDistance(fill, selection) < 0.04 else { continue }
+                    for (dx, dy) in [(1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0)] {
+                        let nx = px + dx, ny = y + dy
+                        guard nx >= 0, ny >= 0, nx < bitmap.pixelsWide, ny < bitmap.pixelsHigh,
+                              let ink = bitmap.colorAt(x: nx, y: ny) else { continue }
+                        if colorDistance(ink, selectionText) < 0.05 {
+                            hasSelection = true
+                            break yLoop
+                        }
+                    }
+                }
             }
-            let rim = distanceFromBase(y: 2)
-            let paper = distanceFromBase(y: 9)
-            if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
-                expect(paper < 0.01, "accessible preview uses the solid candidate background: " + themeID)
-            } else {
-                expect(paper > 0.01 && paper < rim - 0.005,
-                       "preview content transmits a softer tint than its rim: \(themeID), body=\(paper), rim=\(rim)")
-            }
-            // 表格右侧的空白也有 ANSI 背景，取样避开字形。
+            expect(hasSelection, "preview shows the candidate selection color: " + themeID)
+            // 名称移出卡片后样例靠上；表格右侧空白有 ANSI 背景，取样避开字形。
             let tableRows = [2, 6].map { slot in
                 let color = Natty.RGBColor(ghosttyHex: candidate.ansi[slot])!.color
                 let expected = NSColor(color).usingColorSpace(bitmap.colorSpace)!
-                let matchingRows = (bitmap.pixelsHigh / 2..<bitmap.pixelsHigh).filter { y in
+                let matchingRows = (0..<bitmap.pixelsHigh).filter { y in
                     guard let pixel = bitmap.colorAt(x: x, y: y) else { return false }
-                    return max(abs(pixel.redComponent - expected.redComponent), abs(pixel.greenComponent - expected.greenComponent),
-                               abs(pixel.blueComponent - expected.blueComponent)) < 0.025
+                    return colorDistance(pixel, expected) < 0.025
                 }
                 expect(abs(CGFloat(matchingRows.count) - 18 * scale) <= 1,
                        "htop ANSI slot \(slot) fills an 18pt row at the default terminal font size: " + themeID)
@@ -274,24 +352,24 @@ enum TerminalThemeTests {
         }
         previewWindow.close()
         let prefs = TerminalThemePreferences.shared
-        let light = catalog.theme(id: "ghostty:GitHub Light Default")!
-        let otherLight = catalog.theme(id: "ghostty:Ayu Light")!
+        let light = catalog.theme(id: "ghostty:Ayu Light")!
+        let otherLight = catalog.theme(id: "ghostty:Spring")!
         let dark = catalog.theme(id: "ghostty:TokyoNight")!
         let otherDark = catalog.theme(id: "ghostty:Dracula")!
         for target in ["local", "remote"] {
             let legacyKey = "appearance.terminalTheme." + target
             defaults.set("Ayu Light", forKey: legacyKey + ".light")
             defaults.set("TokyoNight", forKey: legacyKey + ".dark")
-            expect(TerminalThemePreferences.selected(isDark: false).isDefault
-                   && TerminalThemePreferences.selected(isDark: true).isDefault,
+            expect(TerminalThemePreferences.selected(isDark: false).id == defaultLight.id
+                   && TerminalThemePreferences.selected(isDark: true).id == defaultDark.id,
                    "obsolete bare theme names do not reactivate")
             for theme in [light, dark] {
                 defaults.set(theme.id, forKey: legacyKey)
-                let isDark = theme.palette!.isDark
+                let isDark = theme.palette.isDark
                 expect(TerminalThemePreferences.selected(isDark: isDark).id == theme.id,
                        "existing theme is preserved in its matching appearance")
-                expect(TerminalThemePreferences.selected(isDark: !isDark).isDefault,
-                       "opposite appearance starts with default")
+                expect(TerminalThemePreferences.selected(isDark: !isDark).id == TerminalThemeCatalog.defaultID(isDark: !isDark),
+                       "opposite appearance starts with default Ghostty theme")
             }
             defaults.removeObject(forKey: legacyKey)
             defaults.removeObject(forKey: legacyKey + ".light")
@@ -309,15 +387,16 @@ enum TerminalThemeTests {
                "remote choice is preserved if local choice is absent")
         for isDark in [false, true] {
             let key = TerminalThemePreferences.storageKey(isDark: isDark)
-            for id in [TerminalThemeDescriptor.defaultID, "ghostty:missing"] {
+            let expectedDefaultID = TerminalThemeCatalog.defaultID(isDark: isDark)
+            for id in [TerminalThemePreferences.legacyDefaultID, "ghostty:missing"] {
                 defaults.set(id, forKey: key)
-                expect(TerminalThemePreferences.selected(isDark: isDark).isDefault,
-                       "shared default or invalid choice cannot revive legacy settings")
+                expect(TerminalThemePreferences.selected(isDark: isDark).id == expectedDefaultID,
+                       "legacy default or invalid choice falls back to Ghostty default without reviving legacy settings")
             }
             let oppositeTheme = isDark ? light : dark
             defaults.set(oppositeTheme.id, forKey: key)
-            expect(TerminalThemePreferences.selected(isDark: isDark).isDefault,
-                   "old mixed-brightness choices fall back to default without reviving legacy settings")
+            expect(TerminalThemePreferences.selected(isDark: isDark).id == expectedDefaultID,
+                   "old mixed-brightness choices fall back to Ghostty default without reviving legacy settings")
             defaults.removeObject(forKey: key)
             for target in ["local", "remote"] {
                 defaults.removeObject(forKey: "appearance.terminalTheme." + target + (isDark ? ".dark" : ".light"))
@@ -325,18 +404,18 @@ enum TerminalThemeTests {
         }
         func check(_ theme: TerminalThemeDescriptor, uiDark: Bool) {
             FamilyAppearanceTests.drain()
-            let terminalIsDark = theme.isDark(interfaceIsDark: uiDark)
+            let terminalIsDark = theme.isDark
             expect(AppearanceDriver.shared.interfaceIsDark == uiDark
                    && AppearanceDriver.shared.terminalIsDark == terminalIsDark,
                    "appearance, theme and complete window have matching brightness")
             expect(terminalIsDark == uiDark, "theme cannot override the selected appearance")
             let chrome = WindowChrome.resolve(isDark: uiDark)
-            var expectedChrome = theme.palette?.applicationChrome() ?? WindowChrome(isDark: uiDark)
-            expectedChrome.gradientColors = theme.colors(interfaceIsDark: uiDark).gradientColors.map(\.color)
+            var expectedChrome = theme.palette.applicationChrome()
+            expectedChrome.gradientColors = theme.palette.gradientColors.map(\.color)
             expect(chrome == expectedChrome,
                    "whole application refreshes for same-brightness theme switches")
             for index in views.indices {
-                let colors = theme.colors(interfaceIsDark: uiDark)
+                let colors = theme.palette
                 let runtime = GhosttyRuntime.controller
                 let rgb = Int(colors.background, radix: 16)!
                 let expected = TerminalColor(red: UInt8((rgb >> 16) & 255), green: UInt8((rgb >> 8) & 255), blue: UInt8(rgb & 255))
@@ -361,7 +440,7 @@ enum TerminalThemeTests {
         switchAppearance(true)
         expect(GhosttyRuntime.controller.effectiveColorScheme == .dark,
                "switching to dark appearance must not retain the light terminal theme")
-        check(.system, uiDark: true)
+        check(defaultDark, uiDark: true)
         switchAppearance(false)
         check(light, uiDark: false)
         expect(prefs.select(dark.id, isDark: true), "save shared dark while light")
@@ -430,7 +509,7 @@ enum TerminalThemeTests {
                 let previousRevision = prefs.revision
                 let previousConfiguration = GhosttyRuntime.controller.theme
                 let inactiveID = TerminalThemePreferences.selected(isDark: !isDark).id
-                let isMatching = theme.palette!.isDark == isDark
+                let isMatching = theme.palette.isDark == isDark
                 expect(prefs.select(theme.id) == isMatching, "only matching themes can be selected in every appearance mode")
                 if !isMatching {
                     expect(prefs.error != nil && prefs.revision == previousRevision,
@@ -450,21 +529,21 @@ enum TerminalThemeTests {
         expect(!prefs.select(light.id, isDark: true), "inactive dark appearance also rejects a light theme")
         expect(TerminalThemePreferences.selected(isDark: true).id == inactiveDarkID,
                "invalid inactive choice preserves its saved theme")
-        expect(prefs.select(TerminalThemeDescriptor.defaultID), "default restores the current appearance's palette")
-        expect(TerminalAppearance.stored() == .light, "default preserves the current appearance")
-        check(.system, uiDark: false)
+        expect(!prefs.select(TerminalThemePreferences.legacyDefaultID), "legacy virtual default ID is rejected")
+        expect(TerminalAppearance.stored() == .light, "rejected selection preserves the current appearance")
         defaults.set(dark.id, forKey: "appearance.terminalTheme.local")
         expect(prefs.reset(), "reset both shared appearances")
         for isDark in [false, true] {
-            expect(TerminalThemePreferences.selected(isDark: isDark).isDefault,
-                   "reset clears both appearances without reviving legacy choice")
+            expect(TerminalThemePreferences.selected(isDark: isDark).id == TerminalThemeCatalog.defaultID(isDark: isDark),
+                   "reset sets both appearances to bundled Ghostty defaults without reviving legacy choice")
         }
-        check(.system, uiDark: false)
+        check(defaultLight, uiDark: false)
         defaults.synchronize()
-        expect(defaults.string(forKey: TerminalThemePreferences.storageKey(isDark: true)) == TerminalThemeDescriptor.defaultID,
-               "shared reset persists")
+        expect(defaults.string(forKey: TerminalThemePreferences.storageKey(isDark: false)) == TerminalThemeCatalog.defaultLightID
+               && defaults.string(forKey: TerminalThemePreferences.storageKey(isDark: true)) == TerminalThemeCatalog.defaultDarkID,
+               "shared reset persists Ghostty default theme IDs")
         switchAppearance(true)
-        check(.system, uiDark: true)
+        check(defaultDark, uiDark: true)
         defaults.set(false, forKey: "appearance.gradientEnabled")
         defaults.synchronize()
         AppearanceDriver.shared.reapply()
@@ -473,8 +552,8 @@ enum TerminalThemeTests {
         backdrop.usesTerminalBackground = true
         backdrop.isTransparent = true
         var previousGradient: [CGColor]?
-        for theme in [dark, otherDark, light, otherLight, .system] {
-            let isDark = theme.palette?.isDark ?? false
+        for theme in [dark, otherDark, light, otherLight, defaultDark, defaultLight] {
+            let isDark = theme.palette.isDark
             switchAppearance(isDark)
             expect(prefs.select(theme.id), "gradient theme selection succeeds")
             let chrome = WindowChrome.resolve(isDark: isDark)

@@ -237,40 +237,24 @@ struct SettingsView: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(SettingsPage.allCases) { page in
-                        let selected = selectedPage == page
-                        Button {
-                            // 鼠标选中使用圆角底色；键盘导航保留独立的焦点提示。
+                        SettingsNavigationRow(
+                            title: page.title,
+                            isSelected: selectedPage == page,
+                            isKeyboardFocused: focusedPage == page
+                        ) {
+                            // 鼠标选中使用主选中纯色块；键盘导航保留独立的焦点提示。
                             focusedPage = nil
                             selectedPage = page
-                        } label: {
-                            Text(page.title)
-                                .font(Theme.Font.row.weight(selected ? .semibold : .regular))
-                                .foregroundStyle(sidebarChrome.text)
-                                .lineLimit(1)
-                                .padding(.horizontal, Theme.Space.m)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .frame(height: SettingsLayout.navRowHeight)
-                                .background(
-                                    RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                                        .fill(selected ? sidebarChrome.rowSelection(active: true) : Color.clear)
-                                )
-                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(FamilyButtonStyle(showsFocusRing: false))
                         .focusable()
                         .focusEffectDisabled()
                         .focused($focusedPage, equals: page)
-                        .overlay {
-                            RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                                .strokeBorder(focusedPage == page ? sidebarChrome.lineStrong : .clear, lineWidth: 1)
-                                .allowsHitTesting(false)
-                        }
                         .onKeyPress(keys: [.space, .return]) { _ in
                             selectedPage = page
                             return .handled
                         }
                         .accessibilityLabel(Text(page.title))
-                        .accessibilityAddTraits(selected ? .isSelected : [])
+                        .accessibilityAddTraits(selectedPage == page ? .isSelected : [])
                         .accessibilityIdentifier("settings.navigation.\(page.rawValue)")
                         .padding(.horizontal, Theme.Space.s)
                     }
@@ -470,37 +454,19 @@ struct SettingsView: View {
         .fixedSize(horizontal: true, vertical: false)
         .background(
             RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                .fill(chrome.background)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                .stroke(chrome.hairline, lineWidth: 1)
+                .fill(chrome.trackFill)
         )
     }
 
     private func appearanceSegment(_ mode: TerminalAppearance) -> some View {
-        let selected = appearance == mode
-        return Button {
+        AppearanceModeSegment(
+            title: mode.title,
+            symbol: SettingsView.appearanceSymbol(mode),
+            isSelected: appearance == mode
+        ) {
             appearanceRaw = mode.rawValue
             AppearanceDriver.shared.reapply()
-        } label: {
-            HStack(spacing: Theme.Space.xs + 2) {
-                Image(systemName: SettingsView.appearanceSymbol(mode))
-                    .font(.system(size: 12))
-                Text(mode.title)
-                    .font(.system(size: 13, weight: .medium))
-            }
-            .foregroundStyle(selected ? chrome.selectionText : chrome.text)
-            .padding(.horizontal, Theme.Space.m)
-            .frame(height: SettingsLayout.segmentHeight)
-            .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                    .fill(selected ? chrome.accentFill : Color.clear)
-            )
-            .contentShape(Rectangle())
         }
-        .buttonStyle(FamilyButtonStyle())
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private static func appearanceSymbol(_ mode: TerminalAppearance) -> String {
@@ -511,6 +477,80 @@ struct SettingsView: View {
         }
     }
 
+}
+
+private struct SettingsNavigationRow: View {
+    let title: LocalizedStringKey
+    let isSelected: Bool
+    let isKeyboardFocused: Bool
+    let action: () -> Void
+    @Environment(\.windowChrome) private var chrome
+    @Environment(\.controlActiveState) private var controlActiveState
+    @State private var isHovered = false
+
+    var body: some View {
+        let isActive = controlActiveState != .inactive
+        let rowChrome = chrome.sessionRowChrome(isSelected: isSelected, isActive: isActive)
+        Button(action: action) {
+            Text(title)
+                .font(Theme.Font.row.weight(isSelected ? .semibold : .regular))
+                .foregroundStyle(rowChrome.text)
+                .lineLimit(1)
+                .padding(.horizontal, Theme.Space.m)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: SettingsLayout.navRowHeight)
+                .background(
+                    RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+                        .fill(isSelected ? chrome.primarySelection(isActive: isActive)
+                              : (isHovered ? chrome.hoverFill : Color.clear))
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(FamilyButtonStyle(showsFocusRing: false))
+        .onHover { isHovered = $0 }
+        .overlay {
+            if isKeyboardFocused && !isSelected {
+                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+                    .strokeBorder(chrome.lineStrong, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+private struct AppearanceModeSegment: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    let isSelected: Bool
+    let action: () -> Void
+    @Environment(\.windowChrome) private var chrome
+    @Environment(\.controlActiveState) private var controlActiveState
+    @State private var isHovered = false
+
+    var body: some View {
+        let isActive = controlActiveState != .inactive
+        let rowChrome = chrome.sessionRowChrome(isSelected: isSelected, isActive: isActive)
+        Button(action: action) {
+            HStack(spacing: Theme.Space.xs + 2) {
+                Image(systemName: symbol)
+                    .font(.system(size: 12))
+                Text(title)
+                    .font(.system(size: 13, weight: .medium))
+            }
+            .foregroundStyle(isSelected ? rowChrome.text : chrome.text)
+            .padding(.horizontal, Theme.Space.m)
+            .frame(height: SettingsLayout.segmentHeight)
+            .background(
+                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+                    .fill(isSelected ? chrome.primarySelection(isActive: isActive)
+                          : (isHovered ? chrome.hoverFill : Color.clear))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(FamilyButtonStyle())
+        .onHover { isHovered = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
 }
 
 private struct SettingsWindowRoot: View {

@@ -84,8 +84,7 @@ final class AppearanceDriver: ObservableObject {
     private init() {
         let mode = TerminalAppearance.stored()
         interfaceIsDark = mode.resolvesDark()
-        terminalIsDark = TerminalThemePreferences.selected(isDark: mode.resolvesDark())
-            .isDark(interfaceIsDark: mode.resolvesDark())
+        terminalIsDark = TerminalThemePreferences.selected(isDark: mode.resolvesDark()).isDark
         isShellTransparent = ShellStyle.isTransparent
         preset = AppTheme.stored()
         AppearanceDriver.refreshWindowThemes()
@@ -102,8 +101,8 @@ final class AppearanceDriver: ObservableObject {
     private static func refreshWindowThemes() {
         for isDark in [false, true] {
             let theme = TerminalThemePreferences.selected(isDark: isDark)
-            var chrome = theme.palette?.applicationChrome() ?? WindowChrome(isDark: isDark)
-            chrome.gradientColors = theme.colors(interfaceIsDark: isDark).gradientColors.map(\.color)
+            var chrome = theme.palette.applicationChrome()
+            chrome.gradientColors = theme.palette.gradientColors.map(\.color)
             WindowChrome.themeOverrides[isDark] = chrome
         }
     }
@@ -118,7 +117,7 @@ final class AppearanceDriver: ObservableObject {
         }
         let mode = TerminalAppearance.stored()
         let dark = mode.resolvesDark()
-        let terminalDark = TerminalThemePreferences.selected(isDark: dark).isDark(interfaceIsDark: dark)
+        let terminalDark = TerminalThemePreferences.selected(isDark: dark).isDark
         AppearanceDriver.refreshWindowThemes()
         TerminalAppearance.applyAppKit(isDark: terminalDark)
         let chrome = WindowChrome.resolve(isDark: dark)
@@ -179,16 +178,5 @@ private final class SystemThemeWatcher: NSObject {
                 AppearanceDriver.shared.reapply()
             }
         }
-    }
-}
-
-
-extension AppTheme {
-    static func terminalName(isDark: Bool) -> String {
-        AppTheme.id + (isDark ? "-dark" : "-light")
-    }
-
-    static func terminalConfiguration(isDark: Bool) -> TerminalConfiguration {
-        TerminalThemeColors.system(isDark: isDark).configuration
     }
 }

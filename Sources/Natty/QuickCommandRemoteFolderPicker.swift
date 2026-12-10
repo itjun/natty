@@ -18,6 +18,7 @@ struct QuickCommandRemoteFolderPicker: View {
     @State private var showHidden = false
     @FocusState private var browserFocused: Bool
     @Environment(\.windowChrome) private var chrome
+    @Environment(\.controlActiveState) private var controlActiveState
 
     init(host: String, directory: String?, onClose: @escaping () -> Void, onChoose: @escaping (String) -> Void) {
         self.host = host
@@ -168,8 +169,15 @@ struct QuickCommandRemoteFolderPicker: View {
 
     private func folderRow(_ entry: FileEntry, highlighted: Bool) -> some View {
         let isTarget = entry.path == selection
-        let ink = isTarget ? chrome.filledForeground(on: chrome.accent) : chrome.text
-        let fill = isTarget ? chrome.accent : highlighted ? chrome.rowSelection(active: false) : .clear
+        let isActive = controlActiveState != .inactive
+        let rowChrome = isTarget
+            ? chrome.sessionRowChrome(isSelected: true, isActive: isActive)
+            : chrome.secondaryRowChrome(isSelected: highlighted, isActive: isActive)
+        let fill: Color = {
+            if isTarget { return chrome.primarySelection(isActive: isActive) }
+            if highlighted { return chrome.secondarySelection(isActive: isActive) }
+            return .clear
+        }()
         return Button { select(entry.path) } label: {
             HStack(spacing: Theme.Space.s) {
                 Image(systemName: "folder")
@@ -177,16 +185,16 @@ struct QuickCommandRemoteFolderPicker: View {
                 Spacer(minLength: Theme.Space.xs)
                 Image(systemName: "chevron.right")
                     .font(Theme.Font.rowMeta)
-                    .foregroundStyle(isTarget ? ink : chrome.secondary)
+                    .foregroundStyle(isTarget || highlighted ? rowChrome.secondary : chrome.secondary)
             }
-            .foregroundStyle(ink)
+            .foregroundStyle(isTarget || highlighted ? rowChrome.text : chrome.text)
             .padding(.horizontal, Theme.Space.s)
             .frame(height: 27)
             .background(fill, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
             .contentShape(Rectangle())
         }
         .buttonStyle(FamilyPlainButtonStyle())
-        .accessibilityAddTraits(highlighted ? .isSelected : [])
+        .accessibilityAddTraits(highlighted || isTarget ? .isSelected : [])
         .accessibilityIdentifier("quickCommand.folderEntry.\(entry.name)")
         .help(entry.name)
     }

@@ -215,25 +215,29 @@ private struct QuickCommandSidebarRow: View {
     let isSelected: Bool
     let select: () -> Void
     @Environment(\.windowChrome) private var chrome
+    @Environment(\.controlActiveState) private var controlActiveState
     @State private var isHovered = false
 
     var body: some View {
+        let isActive = controlActiveState != .inactive
+        let rowChrome = chrome.secondaryRowChrome(isSelected: isSelected, isActive: isActive)
         Button(action: select) {
             HStack(alignment: .top, spacing: Theme.Space.s) {
                 Text(verbatim: String(number)).font(Theme.Font.row).monospacedDigit()
-                    .foregroundStyle(chrome.secondary)
+                    .foregroundStyle(rowChrome.secondary)
                     .frame(minWidth: Theme.DefaultLayout.iconWidth, alignment: .trailing)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .top, spacing: 5) {
                     if item.needsRepair {
-                        Image(systemName: "exclamationmark.triangle").foregroundStyle(chrome.warning)
+                        Image(systemName: "exclamationmark.triangle").foregroundStyle(rowChrome.warning)
                     }
                     Text(verbatim: item.alias).font(Theme.Font.row)
                         .fontWeight(isSelected ? .semibold : .regular).lineLimit(1)
+                        .foregroundStyle(rowChrome.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }.frame(maxHeight: .infinity, alignment: .top)
                 Text(verbatim: item.command.replacingOccurrences(of: "\n", with: " ↵ "))
-                    .font(.system(size: 11, design: .monospaced)).foregroundStyle(chrome.secondary)
+                    .font(.system(size: 11, design: .monospaced)).foregroundStyle(rowChrome.secondary)
                     .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
                     .frame(height: 22, alignment: .leading)
             }
@@ -251,7 +255,9 @@ private struct QuickCommandSidebarRow: View {
                 .accessibilityHidden(true)
         }
         .help(item.alias + "\n" + item.command + "\n" + String(localized: "Drag into a terminal to run"))
-        .defaultRowSurface(selected: isSelected, legacyFill: isHovered ? chrome.elevated : .clear)
+        .defaultRowSurface(selected: isSelected,
+                           legacyFill: isSelected ? chrome.secondarySelection(isActive: isActive)
+                               : (isHovered ? chrome.hoverFill : .clear))
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
         .onHover { isHovered = $0 }
     }
@@ -280,23 +286,30 @@ struct CommandListRow: View {
     var showsCommandPreview = false
     var inlineDetails: AnyView? = nil
     @Environment(\.windowChrome) private var chrome
+    @Environment(\.controlActiveState) private var controlActiveState
     @State private var hovered = false
     var body: some View {
+        let isActive = controlActiveState != .inactive
+        let rowChrome = chrome.secondaryRowChrome(isSelected: isSelected, isActive: isActive)
         VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 6) {
             Group {
                 if allowsDragging {
-                    commandButton.overlay {
+                    commandButton(rowChrome: rowChrome).overlay {
                         QuickCommandDragHandle(item: item, chrome: chrome, onClick: action, onDoubleClick: onDoubleClick, onDragStart: onDragStart)
                             .accessibilityHidden(true)
                     }
                         .help(item.scope == .all ? "Drag to a host to copy, or to a terminal to paste text" : "Drag up or down to reorder; drag into a terminal to run")
-                } else { commandButton }
+                } else { commandButton(rowChrome: rowChrome) }
             }
             .background { if let namePreview { namePreview } }
             if let menu {
-                FamilyMenu(items: menu) { Image(systemName: "ellipsis").frame(width: 24, height: 28) }
-                    .help("Command Actions")
+                FamilyMenu(items: menu) {
+                    Image(systemName: "ellipsis")
+                        .foregroundStyle(rowChrome.secondary)
+                        .frame(width: 24, height: 28)
+                }
+                .help("Command Actions")
             }
         }
             if let inlineDetails { inlineDetails }
@@ -304,13 +317,10 @@ struct CommandListRow: View {
         .padding(.horizontal, isCompact ? 8 : 10)
         .padding(.vertical, isCompact ? 0 : 10)
         .frame(minHeight: isCompact ? SheetLayout.commandSidebarRowHeight : nil)
-        .defaultRowSurface(selected: isSelected, legacyFill: isSelected ? chrome.accentFill : hovered ? chrome.elevated : .clear)
+        .defaultRowSurface(selected: isSelected,
+                           legacyFill: isSelected ? chrome.secondarySelection(isActive: isActive)
+                               : hovered ? chrome.hoverFill : .clear)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
-        .overlay {
-            RoundedRectangle(cornerRadius: Theme.Radius.control)
-                .strokeBorder(isSelected && chrome.isDark && !chrome.isSystem ? chrome.accent.opacity(0.75) : .clear, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
         .overlay {
             if allowsDragging {
                 QuickCommandReorderTarget(item: item, chrome: chrome, onMove: onReorder)
@@ -321,24 +331,24 @@ struct CommandListRow: View {
         .help(isCompact ? "" : item.alias + "\n" + item.command)
     }
 
-    private var commandButton: some View {
+    private func commandButton(rowChrome: WindowChrome) -> some View {
         Button(action: action) {
             HStack(alignment: .center, spacing: 10) {
                 if showsSelection {
-                    Image(systemName: isSelected ? "checkmark.square.fill" : "square").foregroundStyle(chrome.accent)
+                    Image(systemName: isSelected ? "checkmark.square.fill" : "square").foregroundStyle(rowChrome.accent)
                 }
                 if item.needsRepair {
-                    Image(systemName: "exclamationmark.triangle").foregroundStyle(chrome.warning)
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(rowChrome.warning)
                         .frame(width: isCompact ? Theme.DefaultLayout.iconWidth : nil, height: isCompact ? 18 : nil)
                 }
                 VStack(alignment: .leading, spacing: 5) {
                     Text(verbatim: item.alias).font(Theme.Font.row).fontWeight(isSelected ? .semibold : .regular)
-                        .foregroundStyle(chrome.text).lineLimit(isCompact ? 2 : 1)
+                        .foregroundStyle(rowChrome.text).lineLimit(isCompact ? 2 : 1)
                         .frame(minHeight: isCompact ? Theme.DefaultLayout.commandTextHeight : nil, alignment: .topLeading)
                     if !isCompact || showsCommandPreview {
                     Text(verbatim: item.command.replacingOccurrences(of: "\n", with: " ↵ "))
-                        .font(.system(size: 12, design: .monospaced)).foregroundStyle(chrome.secondary).lineLimit(1)
-                    if !isCompact && !item.group.isEmpty { Text(verbatim: item.group).font(Theme.Font.rowMeta).foregroundStyle(chrome.secondary) }
+                        .font(.system(size: 12, design: .monospaced)).foregroundStyle(rowChrome.secondary).lineLimit(1)
+                    if !isCompact && !item.group.isEmpty { Text(verbatim: item.group).font(Theme.Font.rowMeta).foregroundStyle(rowChrome.secondary) }
                     }
                 }
                 Spacer(minLength: 0)

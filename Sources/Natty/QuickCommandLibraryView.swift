@@ -195,20 +195,16 @@ struct QuickCommandLibraryView: View {
                             HStack(spacing: 6) {
                                 Image(systemName: "plus.circle.fill")
                                     .font(.system(size: 12))
-                                    .foregroundStyle(chrome.accent)
+                                    .foregroundStyle(chrome.secondarySelectionText)
                                     .accessibilityHidden(true)
                                 Text("Editing New Command")
                                     .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(chrome.text)
+                                    .foregroundStyle(chrome.secondarySelectionText)
                                 Spacer(minLength: 0)
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
-                            .background(chrome.rowSelection(active: true), in: RoundedRectangle(cornerRadius: Theme.Radius.control))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: Theme.Radius.control)
-                                    .strokeBorder(chrome.accent.opacity(0.65), style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
-                            )
+                            .background(chrome.secondarySelectionFill, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
                         }
                         if entries.isEmpty {
                             Text(query.isEmpty && collection == .common
@@ -440,6 +436,7 @@ private struct CommandLibraryRow: View {
     let onReorder: (UUID, UUID, Bool) -> Void
     let actions: () -> [FamilyMenuItem]
     @Environment(\.windowChrome) private var chrome
+    @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverEnabled
     @FocusState private var isMenuFocused: Bool
     @State private var isHovered = false
@@ -447,22 +444,24 @@ private struct CommandLibraryRow: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+        let isActive = controlActiveState != .inactive
+        let rowChrome = chrome.secondaryRowChrome(isSelected: isSelected, isActive: isActive)
         return Button(action: select) {
             VStack(alignment: .leading, spacing: Theme.Space.xs) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     if item.needsRepair {
                         Image(systemName: "exclamationmark.triangle")
                             .font(.system(size: 11))
-                            .foregroundStyle(chrome.warning)
+                            .foregroundStyle(rowChrome.warning)
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 0) {
                         Text(verbatim: "\(number)-")
                             .monospacedDigit()
-                            .foregroundStyle(chrome.secondary)
+                            .foregroundStyle(rowChrome.secondary)
                             .fixedSize()
                         Text(verbatim: item.alias)
                             .fontWeight(.semibold)
-                            .foregroundStyle(chrome.text)
+                            .foregroundStyle(rowChrome.text)
                             .lineLimit(1)
                     }
                     .font(Theme.Font.row)
@@ -471,17 +470,17 @@ private struct CommandLibraryRow: View {
                     if !item.group.isEmpty {
                         Text(verbatim: item.group)
                             .font(.system(size: 10.5, weight: .medium))
-                            .foregroundStyle(chrome.secondary)
+                            .foregroundStyle(rowChrome.secondary)
                             .lineLimit(1)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
-                            .background(chrome.elevated, in: RoundedRectangle(cornerRadius: 4))
+                            .background(chrome.hoverFill, in: RoundedRectangle(cornerRadius: 4))
                     }
                 }
 
                 Text(verbatim: item.singleLinePreview)
                     .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(chrome.secondary)
+                    .foregroundStyle(rowChrome.secondary)
                     .lineLimit(1)
             }
             .padding(.leading, Theme.Space.m)
@@ -501,7 +500,7 @@ private struct CommandLibraryRow: View {
         .overlay(alignment: .trailing) {
             FamilyMenu(items: actions, onPresentationChange: { isMenuOpen = $0 }) {
                 Image(systemName: "ellipsis")
-                    .foregroundStyle(chrome.secondary)
+                    .foregroundStyle(rowChrome.secondary)
                     .frame(width: 26, height: 26)
             }
             .accessibilityLabel(Text("Command Actions"))
@@ -517,21 +516,15 @@ private struct CommandLibraryRow: View {
                     .accessibilityHidden(true)
             }
         }
-        .background(rowFill, in: shape)
-        .overlay {
-            if isSelected {
-                shape.strokeBorder(chrome.accent.opacity(chrome.isDark ? 0.68 : 0.45), lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-        }
+        .background(rowFill(isActive: isActive), in: shape)
         .onHover { isHovered = $0 }
         .familyContextMenu(actions)
         .help(item.alias + "\n" + item.command)
     }
 
-    private var rowFill: Color {
-        if isSelected { return chrome.rowSelection(active: true) }
-        if isHovered { return chrome.elevated }
+    private func rowFill(isActive: Bool) -> Color {
+        if isSelected { return chrome.secondarySelection(isActive: isActive) }
+        if isHovered { return chrome.hoverFill }
         return Color.clear
     }
 }
@@ -607,31 +600,58 @@ struct QuickCommandLibraryNavigation: View {
         }
     }
     private func row(_ value: QuickCommandCollection) -> some View {
-        Button {
+        QuickCommandCollectionRow(
+            title: value.title,
+            count: store.commands.filter { value.contains($0) }.count,
+            isSelected: window.commandLibraryCollection == value
+        ) {
             guard window.commandLibraryCollection != value || window.commandLibraryDraft != nil else { return }
             window.confirmDiscardCommandDraftIfNeeded {
                 window.commandLibraryDraft = nil
                 window.commandLibraryMessage = nil
                 window.commandLibraryCollection = value
             }
-        } label: {
-            HStack(spacing: 10) {
-                Text(verbatim: value.title).lineLimit(2)
-                    .fontWeight(window.commandLibraryCollection == value ? .semibold : .regular)
-                Spacer(minLength: 0)
-                Text(verbatim: String(store.commands.filter { value.contains($0) }.count)).foregroundStyle(chrome.secondary)
-            }.font(Theme.Font.row).foregroundStyle(chrome.text)
-                .padding(.horizontal, SidebarLayout.contentInset).padding(.vertical, Theme.Space.s)
-                .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
-                .contentShape(Rectangle())
-                .background(window.commandLibraryCollection == value ? chrome.rowSelection(active: true) : Color.clear)
-                .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
-        }.buttonStyle(FamilyPlainButtonStyle()).accessibilityAddTraits(window.commandLibraryCollection == value ? .isSelected : [])
-            .accessibilityIdentifier("quickCommands.library.collection." + value.id)
-            .background {
-                if value != .common {
-                    QuickCommandCopyTarget(chrome: chrome) { model.copyLibraryCommand($0, to: value, in: window) }
-                }
+        }
+        .accessibilityIdentifier("quickCommands.library.collection." + value.id)
+        .background {
+            if value != .common {
+                QuickCommandCopyTarget(chrome: chrome) { model.copyLibraryCommand($0, to: value, in: window) }
             }
+        }
+    }
+}
+
+private struct QuickCommandCollectionRow: View {
+    let title: String
+    let count: Int
+    let isSelected: Bool
+    let action: () -> Void
+    @Environment(\.windowChrome) private var chrome
+    @Environment(\.controlActiveState) private var controlActiveState
+    @State private var isHovered = false
+
+    var body: some View {
+        let isActive = controlActiveState != .inactive
+        let rowChrome = chrome.sessionRowChrome(isSelected: isSelected, isActive: isActive)
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Text(verbatim: title).lineLimit(2)
+                    .fontWeight(isSelected ? .semibold : .regular)
+                Spacer(minLength: 0)
+                Text(verbatim: String(count)).foregroundStyle(rowChrome.secondary)
+            }
+            .font(Theme.Font.row).foregroundStyle(rowChrome.text)
+            .padding(.horizontal, SidebarLayout.contentInset).padding(.vertical, Theme.Space.s)
+            .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
+            .contentShape(Rectangle())
+            .background(
+                isSelected ? chrome.primarySelection(isActive: isActive)
+                    : (isHovered ? chrome.hoverFill : Color.clear)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
+        }
+        .buttonStyle(FamilyPlainButtonStyle())
+        .onHover { isHovered = $0 }
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

@@ -110,7 +110,8 @@ private struct WorkspaceSidebarButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .foregroundStyle(chrome.text)
-            .background(configuration.isPressed ? chrome.accentFill : isHovered ? chrome.hoverFill : .clear,
+            .background(configuration.isPressed ? chrome.secondarySelectionFill
+                        : isHovered ? chrome.hoverFill : .clear,
                         in: RoundedRectangle(cornerRadius: Theme.Radius.control))
             .onHover { isHovered = $0 }
             .clickableCursor()

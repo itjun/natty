@@ -182,7 +182,7 @@ enum TerminalRestorationTests {
         let previousLightTheme = TerminalThemePreferences.selected(isDark: false)
         let previousDarkTheme = TerminalThemePreferences.selected(isDark: true)
         for theme in ["ghostty:GitHub Light Default", "ghostty:Dracula", "ghostty:TokyoNight"] {
-            let isDark = TerminalThemeCatalog.shared.theme(id: theme)!.palette!.isDark
+            let isDark = TerminalThemeCatalog.shared.theme(id: theme)!.isDark
             UserDefaults.standard.set(isDark ? "dark" : "light", forKey: TerminalAppearance.storageKey)
             AppearanceDriver.shared.reapply()
             expect(TerminalThemePreferences.shared.select(theme), "switch live PTY theme")

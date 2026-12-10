@@ -53,19 +53,18 @@ enum FamilyAppearanceTests {
         func check(_ uiDark: Bool, _ terminalDark: Bool, _ context: String) {
             drain()
             expect(driver.interfaceIsDark == uiDark && driver.terminalIsDark == terminalDark, context + ": driver states")
-            var expectedChrome = WindowChrome(isDark: uiDark, preset: AppTheme.stored())
-            expectedChrome.gradientColors = TerminalThemePreferences.selected(isDark: uiDark)
-                .colors(interfaceIsDark: uiDark).gradientColors.map(\.color)
-            expect(WindowChrome.resolve(isDark: uiDark) == expectedChrome, context + ": selected preset palette")
+            let theme = TerminalThemePreferences.selected(isDark: uiDark)
+            var expectedChrome = theme.palette.applicationChrome()
+            expectedChrome.gradientColors = theme.palette.gradientColors.map(\.color)
+            expect(WindowChrome.resolve(isDark: uiDark) == expectedChrome, context + ": selected theme palette")
             for (index, target) in ["local", "remote"].enumerated() {
                 let runtime = GhosttyRuntime.controller
-                let definition = AppTheme.colors(isDark: terminalDark)
+                let definition = theme.palette
                 let value = Int(definition.background, radix: 16)!
                 let expectedBackground = TerminalColor(red: UInt8((value >> 16) & 255), green: UInt8((value >> 8) & 255), blue: UInt8(value & 255))
                 expect(runtime.backgroundColor == expectedBackground, context + ": actual engine background for " + target)
                 let rendered = (terminalDark ? runtime.theme.dark : runtime.theme.light).rendered
-                let colors = AppTheme.colors(isDark: terminalDark)
-                expect(rendered.contains("selection-background = #" + colors.selection),
+                expect(rendered.contains("selection-background = #" + definition.selection),
                        context + ": terminal text selection follows the theme")
                 expect((runtime.effectiveColorScheme == .dark) == terminalDark, context + ": shared engine scheme")
                 expect((windows[index].effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) == uiDark,
@@ -162,17 +161,17 @@ enum FamilyAppearanceTests {
         }
         for name in ["Springfield Resident", "Prismatica", "Nord"] {
             let theme = TerminalThemeCatalog.shared.theme(id: "ghostty:" + name)!
-            defaults.set(theme.palette!.isDark ? "dark" : "light", forKey: TerminalAppearance.storageKey)
+            defaults.set(theme.palette.isDark ? "dark" : "light", forKey: TerminalAppearance.storageKey)
             driver.reapply()
             expect(TerminalThemePreferences.shared.select(theme.id), "apply complete application theme: " + name)
             for _ in 0..<5 { drain() }
             let chrome = WindowChrome.workspace(isDark: driver.isDark)
-            expect(chrome.background == theme.colors(interfaceIsDark: driver.isDark).paneChrome.background
+            expect(chrome.background == theme.palette.paneChrome.background
                 && chrome.sidebarBackground == chrome.background,
                 "settings and navigation keep the focused terminal background: " + name)
             let backing = findBackdrop(in: settingsWindow.contentView!)?.layer?.backgroundColor
             expect(backing == NSColor(chrome.background).cgColor, "open settings repaints with the active theme: " + name)
-            expect((settingsWindow.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) == theme.palette!.isDark,
+            expect((settingsWindow.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) == theme.palette.isDark,
                    "open settings native controls follow the palette: " + name)
             if let output = ProcessInfo.processInfo.environment["NATTY_SETTINGS_QA_DIR"],
                let view = settingsWindow.contentView,
@@ -240,8 +239,7 @@ enum FamilyAppearanceTests {
                               let colors = gradient.colors as? [CGColor] else {
                             expect(false, "theme backing and gradient exist"); return
                         }
-                        let expected = NSColor(AppTheme.colors(isDark: isDark, preset: preset).color(
-                            AppTheme.colors(isDark: isDark, preset: preset).background)).usingColorSpace(.sRGB)!
+                        let expected = NSColor(WindowChrome.resolve(isDark: isDark).background).usingColorSpace(.sRGB)!
                         let actual = NSColor(cgColor: backing)!.usingColorSpace(.sRGB)!
                         expect(backing.alpha == 1 && colors.allSatisfy { $0.alpha == 1 },
                                "every preset keeps an opaque background in both accessibility modes")
@@ -379,12 +377,15 @@ enum FamilyAppearanceTests {
                     let row = frames.filter { abs($0.maxY - top) < 1 }
                     let columns = size == SettingsLayout.windowMinimumSize ? 2 : size == SettingsLayout.windowDefaultSize ? 3 : 4
                     expect(row.count == columns, "theme grid has \(columns) columns at \(size.width)pt")
-                    expect(row.allSatisfy { abs($0.width - $0.height * 1.5) <= 1.5 }, "theme previews keep their 3:2 proportions")
+                    // 无障碍框含卡片下方名称；终端预览本身仍是 3:2。
+                    let titleBlock: CGFloat = 6 + 20
+                    expect(row.allSatisfy { abs($0.width - ($0.height - titleBlock) * 1.5) <= 1.5 },
+                           "theme previews keep their 3:2 proportions under the title")
                     if size == SettingsLayout.windowDefaultSize {
                         expect(row.allSatisfy { abs($0.width - 288) <= 1 }, "default preview cards fit the sample at 288 × 192pt")
                         for themeID in ["ghostty:0x96f", "ghostty:3024 Day"] {
                             let theme = TerminalThemeCatalog.shared.theme(id: themeID)!
-                            let isDark = theme.palette!.isDark
+                            let isDark = theme.palette.isDark
                             UserDefaults.standard.set(isDark ? "dark" : "light", forKey: TerminalAppearance.storageKey)
                             AppearanceDriver.shared.reapply()
                             for _ in 0..<5 { drain() }
@@ -396,7 +397,7 @@ enum FamilyAppearanceTests {
                                 .map { String($0.dropFirst("themes.card.".count)) }
                             expect(!visibleThemeIDs.isEmpty && visibleThemeIDs.allSatisfy {
                                 let visible = TerminalThemeCatalog.shared.theme(id: $0)!
-                                return visible.isDefault || visible.palette!.isDark == isDark
+                                return visible.palette.isDark == isDark
                             }, "every visible card matches the selected appearance")
                             guard let card = accessibilityElements(window).first(where: {
                                 accessibilityValue($0, "accessibilityIdentifier") as? String == "themes.card." + themeID
@@ -413,11 +414,11 @@ enum FamilyAppearanceTests {
                                        == isDark,
                                    "selecting a theme preserves the matching appearance and native window brightness")
                             expect(GhosttyRuntime.controller.theme == theme.configuration
-                                   && (GhosttyRuntime.controller.effectiveColorScheme == .dark) == theme.palette!.isDark,
+                                   && (GhosttyRuntime.controller.effectiveColorScheme == .dark) == theme.palette.isDark,
                                    "theme card updates the engine and window together")
                             let selectedEdge = themePreviewTopEdge(of: card, in: window)
                             expect(zip(candidateEdge, selectedEdge).allSatisfy { abs($0 - $1) < 0.02 },
-                                   "applying a theme leaves its preview gradient edge unchanged: " + themeID)
+                                   "applying a theme leaves its flat preview edge unchanged: " + themeID)
                         }
                         UserDefaults.standard.set("dark", forKey: TerminalAppearance.storageKey)
                         AppearanceDriver.shared.reapply()

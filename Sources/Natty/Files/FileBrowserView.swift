@@ -120,6 +120,7 @@ struct FileColumnView: View {
     @ObservedObject var column: FileColumn
     var filterFocused = false
     @Environment(\.windowChrome) private var chrome
+    @Environment(\.controlActiveState) private var controlActiveState
     @FocusState private var focused: Bool
     @State private var editingPath = false
     @State private var pathDraft = ""
@@ -470,18 +471,21 @@ struct FileColumnView: View {
         let columns = FileBrowserLayout.tableColumns(in: width)
         let selected = column.selection.contains(entry.path)
         let dropping = dropFolder == entry.path
+        let isRowSelected = selected || dropping
+        let isActive = controlActiveState != .inactive
+        let rowChrome = chrome.secondaryRowChrome(isSelected: isRowSelected, isActive: isActive)
         return HStack(spacing: Theme.Space.s) {
             HStack(spacing: Theme.Space.s) {
                 FileIcon(name: entry.name, directory: entry.isDirectory)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(verbatim: entry.name)
                         .font(Theme.Font.body.weight(selected ? .semibold : .regular))
-                        .foregroundStyle(entry.isHidden ? chrome.secondary : chrome.text)
+                        .foregroundStyle(entry.isHidden ? rowChrome.secondary : rowChrome.text)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Text(verbatim: entry.mode)
                         .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(chrome.secondary)
+                        .foregroundStyle(rowChrome.secondary)
                         .lineLimit(1)
                 }
             }
@@ -502,15 +506,15 @@ struct FileColumnView: View {
             Spacer(minLength: 0)
         }
         .font(Theme.Font.rowMeta)
-        .foregroundStyle(chrome.secondary)
+        .foregroundStyle(rowChrome.secondary)
         .lineLimit(1)
         .padding(.horizontal, Theme.Space.m)
         .frame(height: FileBrowserLayout.rowHeight)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("files.row.\(entry.path)")
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .defaultRowSurface(selected: selected || dropping,
-                           legacyFill: selected || dropping ? chrome.accentFill : (hovered == entry.path ? chrome.elevated : .clear),
+        .defaultRowSurface(selected: isRowSelected,
+                           legacyFill: isRowSelected ? chrome.secondarySelection(isActive: isActive) : (hovered == entry.path ? chrome.hoverFill : .clear),
                            radius: 0, isKeyboardTarget: isKeyboardTarget)
         .overlay {
             if dropping {

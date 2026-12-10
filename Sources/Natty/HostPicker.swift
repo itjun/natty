@@ -6,6 +6,7 @@ import SwiftUI
 /// Opened from the Files area, the chosen hosts become remote tabs there instead.
 struct HostPicker: View {
     @Environment(\.windowChrome) private var chrome
+    @Environment(\.controlActiveState) private var controlActiveState
     @ObservedObject var model: AppModel
     @ObservedObject var window: WindowState
     @State private var query = ""
@@ -266,27 +267,32 @@ struct HostPicker: View {
     private func hostRow(_ host: SSHHost) -> some View {
         let isHighlighted = highlighted == host.alias
         let isTicked = ticked.contains(host.alias)
+        let isSelected = isHighlighted || isTicked
+        let isActive = controlActiveState != .inactive
+        let rowChrome = isTicked
+            ? chrome.sessionRowChrome(isSelected: true, isActive: isActive)
+            : chrome.secondaryRowChrome(isSelected: isHighlighted, isActive: isActive)
         let openCount = model.openSessionCount(alias: host.alias)
         let browsedDirectory = forFiles ? model.browsedDirectory(for: host.alias, in: window) : nil
         return HStack(spacing: Theme.Space.s) {
             Image(systemName: SidebarConnectionGroup.remote.symbol)
                 .font(.system(size: 22))
-                .foregroundStyle(isHighlighted || isTicked ? chrome.accent : chrome.secondary)
+                .foregroundStyle(isSelected ? rowChrome.text : chrome.secondary)
                 .frame(width: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(host.alias)
-                    .font(Theme.Font.row.weight(.medium))
-                    .foregroundStyle(isHighlighted || isTicked ? chrome.accent : chrome.text)
+                    .font(Theme.Font.row.weight(isSelected ? .semibold : .medium))
+                    .foregroundStyle(rowChrome.text)
                 if !host.subtitle.isEmpty {
                     Text(host.subtitle)
                         .font(Theme.Font.rowMeta)
-                        .foregroundStyle(chrome.secondary)
+                        .foregroundStyle(rowChrome.secondary)
                         .lineLimit(1)
                 }
                 if let browsedDirectory, isHighlighted, !browsedDirectory.isEmpty {
                     Text(browsedDirectory)
                         .font(Theme.Font.rowMeta)
-                        .foregroundStyle(chrome.secondary)
+                        .foregroundStyle(rowChrome.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
@@ -295,10 +301,15 @@ struct HostPicker: View {
             if forFiles ? browsedDirectory != nil : openCount > 0 {
                 Text(forFiles ? String(localized: "Browsed") : (openCount == 1 ? String(localized: "Open") : String(format: String(localized: "Open ×%lld"), openCount)))
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(chrome.accent)
+                    .foregroundStyle(isTicked ? chrome.secondarySelectionText
+                                     : (isHighlighted ? chrome.primarySelectionText : chrome.secondarySelectionText))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: Theme.Radius.tag).fill(chrome.accentFill))
+                    .background(
+                        RoundedRectangle(cornerRadius: Theme.Radius.tag)
+                            .fill(isTicked ? chrome.secondarySelectionFill
+                                  : (isHighlighted ? chrome.primarySelectionFill : chrome.secondarySelectionFill))
+                    )
             }
         }
         .padding(.horizontal, Theme.Space.m)
@@ -308,10 +319,6 @@ struct HostPicker: View {
         .background(
             RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                 .fill(rowFill(highlighted: isHighlighted, ticked: isTicked))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                .stroke(isTicked ? chrome.accent : Color.clear, lineWidth: 1.5)
         )
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
@@ -338,10 +345,10 @@ struct HostPicker: View {
 
     private func rowFill(highlighted: Bool, ticked: Bool) -> Color {
         if ticked {
-            return chrome.accentFill
+            return chrome.primarySelection(isActive: controlActiveState != .inactive)
         }
         if highlighted {
-            return chrome.accentFill
+            return chrome.secondarySelection(isActive: controlActiveState != .inactive)
         }
         return Color.clear
     }
