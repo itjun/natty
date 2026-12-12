@@ -269,6 +269,15 @@ public protocol TerminalSurfaceScrollbarDelegate: TerminalSurfaceViewDelegate {
     func terminalDidUpdateScrollbar(_ scrollbar: TerminalScrollbar)
 }
 
+/// Match counts for an active find bar. `total` / `selected` are nil when the
+/// engine has no search (or cleared one); `selected` is 0-based newest-first,
+/// so a "k of n" label shows `selected + 1` of `total`.
+@MainActor
+public protocol TerminalSurfaceSearchDelegate: TerminalSurfaceViewDelegate {
+    func terminalDidUpdateSearchTotal(_ total: Int?)
+    func terminalDidUpdateSearchSelected(_ selected: Int?)
+}
+
 /// User long-pressed to request a selection-page presentation.
 public struct TerminalTextSelectionRequest: Sendable {
     /// Viewport text snapshot. Lines separated by `\n`.

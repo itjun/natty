@@ -16,7 +16,8 @@ final class TerminalEventRelay: TerminalSurfaceLifecycleDelegate,
     TerminalSurfaceOpenURLDelegate,
     TerminalSurfaceHoverLinkDelegate,
     TerminalSurfaceMouseShapeDelegate,
-    TerminalSurfacePwdDelegate {
+    TerminalSurfacePwdDelegate,
+    TerminalSurfaceSearchDelegate {
     weak var terminal: SSHTerminalNSView?
 
     func terminalDidRequestSecureInput(_ enabled: Bool?) {
@@ -95,6 +96,14 @@ final class TerminalEventRelay: TerminalSurfaceLifecycleDelegate,
             return
         }
         RemoteShellStatus.shared.report(event, sessionID: sessionID)
+    }
+
+    func terminalDidUpdateSearchTotal(_ total: Int?) {
+        TerminalFind.shared.updateMatchTotal(total, for: terminal?.sessionID)
+    }
+
+    func terminalDidUpdateSearchSelected(_ selected: Int?) {
+        TerminalFind.shared.updateMatchSelected(selected, for: terminal?.sessionID)
     }
 }
 

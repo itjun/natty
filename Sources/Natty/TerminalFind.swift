@@ -10,19 +10,36 @@ final class TerminalFindState: ObservableObject {
     @Published fileprivate(set) var isOpen = false
     /// Ghostty refused `search:` for the current query.
     @Published var failed = false
+    /// Total matches from Ghostty (`search_total`). Nil when there is no active search result.
+    @Published var matchTotal: Int?
+    /// 0-based selected match from Ghostty (`search_selected`), newest first.
+    @Published var matchSelected: Int?
     /// Set to move the keyboard into the field and select its text; the field clears it.
     @Published var wantsFieldFocus = false
     weak var terminal: SSHTerminalNSView?
     fileprivate var pendingSearch: DispatchWorkItem?
+    /// After a new query, jump to the newest match once Ghostty reports any hits.
+    fileprivate var wantsInitialSelection = false
 
     init(sessionID: String) {
         self.sessionID = sessionID
     }
+
+    /// Chrome-style `1/5`. Empty query or no report yet shows nothing; no hits show `0/0`.
+    var matchLabel: String? {
+        guard !query.isEmpty, !failed else { return nil }
+        guard let total = matchTotal else { return nil }
+        if total == 0 { return "0/0" }
+        if let selected = matchSelected {
+            return "\(selected + 1)/\(total)"
+        }
+        return "-/\(total)"
+    }
 }
 
-/// Find bars keyed by terminal session. The engine keeps the matches and highlights; the bar only
-/// sends `search:` / `navigate_search:` / `end_search`. libghostty does not report match counts here,
-/// so the bar shows none.
+/// Find bars keyed by terminal session. The engine keeps the matches and highlights; the bar sends
+/// `search:` / `navigate_search:` / `end_search`, and Ghostty reports `search_total` /
+/// `search_selected` for the Chrome-style counter.
 @MainActor
 final class TerminalFind: ObservableObject {
     static let shared = TerminalFind()
@@ -59,9 +76,11 @@ final class TerminalFind: ObservableObject {
         guard let state = focusedState(creating: false), !state.query.isEmpty else { return }
         if !state.isOpen {
             setOpen(state, true)
-            runSearch(state)
+            // This call already ends with navigate_search; do not also auto-select
+            // on the first total, or ⌘G would skip ahead by one.
+            runSearch(state, selectFirst: false)
         } else if state.pendingSearch != nil {
-            runSearch(state)
+            runSearch(state, selectFirst: false)
         }
         let direction: String
         if forward {
@@ -91,10 +110,30 @@ final class TerminalFind: ObservableObject {
         state.pendingSearch = nil
         setOpen(state, false)
         state.failed = false
+        clearMatchCounts(state)
+        state.wantsInitialSelection = false
         state.wantsFieldFocus = false
         guard let terminal = state.terminal else { return }
         terminal.performBindingAction("end_search")
         terminal.window?.makeFirstResponder(terminal)
+    }
+
+    func updateMatchTotal(_ total: Int?, for sessionID: String?) {
+        guard let sessionID, let state = states[sessionID] else { return }
+        state.matchTotal = total
+        // Ghostty's `search:` only highlights; selection needs `navigate_search`.
+        // Wait until the first non-zero total so scrollback hits are not missed.
+        guard state.wantsInitialSelection, let total, total > 0, state.matchSelected == nil else { return }
+        state.wantsInitialSelection = false
+        state.terminal?.performBindingAction("navigate_search:next")
+    }
+
+    func updateMatchSelected(_ selected: Int?, for sessionID: String?) {
+        guard let sessionID, let state = states[sessionID] else { return }
+        state.matchSelected = selected
+        if selected != nil {
+            state.wantsInitialSelection = false
+        }
     }
 
     /// Esc typed in a terminal whose bar is open. Ghostty would end its search on the same key.
@@ -135,16 +174,31 @@ final class TerminalFind: ObservableObject {
         }
     }
 
-    private func runSearch(_ state: TerminalFindState) {
+    private func runSearch(_ state: TerminalFindState, selectFirst: Bool = true) {
         state.pendingSearch?.cancel()
         state.pendingSearch = nil
         guard let terminal = state.terminal else { return }
         if state.query.isEmpty {
             terminal.performBindingAction("end_search")
             state.failed = false
+            clearMatchCounts(state)
+            state.wantsInitialSelection = false
             return
         }
-        state.failed = !terminal.performBindingAction("search:\(state.query)")
+        // Drop the previous counter until Ghostty reports the new totals, so a
+        // shorter query does not keep showing the old "3/12" for a beat.
+        clearMatchCounts(state)
+        state.wantsInitialSelection = selectFirst
+        let accepted = terminal.performBindingAction("search:\(state.query)")
+        state.failed = !accepted
+        if !accepted {
+            state.wantsInitialSelection = false
+        }
+    }
+
+    private func clearMatchCounts(_ state: TerminalFindState) {
+        state.matchTotal = nil
+        state.matchSelected = nil
     }
 
     /// The pane whose find field has the keyboard, else the focused terminal's pane.
@@ -181,6 +235,13 @@ struct TerminalFindBar: View {
                 TerminalFindField(state: state, onFocus: onFocus)
                     .frame(maxWidth: Theme.PaneStyle.findFieldMaxWidth)
                     .frame(height: Theme.PaneStyle.findFieldHeight)
+                if let label = state.matchLabel {
+                    Text(label)
+                        .font(.system(size: 12).monospacedDigit())
+                        .foregroundStyle(chrome.secondary)
+                        .lineLimit(1)
+                        .accessibilityLabel(Text(label))
+                }
                 // Ghostty's `navigate_search:next` starts at the bottom match and walks up into older
                 // output, so ↑ is Find Next and ↓ is Find Previous, as in Ghostty's own find bar.
                 button(

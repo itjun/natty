@@ -190,6 +190,35 @@ final class TerminalCallbackBridge {
                     )
                 )
 
+        case GHOSTTY_ACTION_SEARCH_TOTAL:
+            // isize -1 means "no search / cleared", matching SearchTotal.cval.
+            let raw = action.action.search_total.total
+            let total: Int? = raw < 0 ? nil : Int(raw)
+            TerminalDebugLog.log(
+                .actions,
+                "callback action=search_total total=\(total.map { "\($0)" } ?? "nil")"
+            )
+            (delegate as? any TerminalSurfaceSearchDelegate)?
+                .terminalDidUpdateSearchTotal(total)
+
+        case GHOSTTY_ACTION_SEARCH_SELECTED:
+            // isize -1 means nothing selected; otherwise 0-based newest-first.
+            let raw = action.action.search_selected.selected
+            let selected: Int? = raw < 0 ? nil : Int(raw)
+            TerminalDebugLog.log(
+                .actions,
+                "callback action=search_selected selected=\(selected.map { "\($0)" } ?? "nil")"
+            )
+            (delegate as? any TerminalSurfaceSearchDelegate)?
+                .terminalDidUpdateSearchSelected(selected)
+
+        case GHOSTTY_ACTION_END_SEARCH:
+            TerminalDebugLog.log(.actions, "callback action=end_search")
+            (delegate as? any TerminalSurfaceSearchDelegate)?
+                .terminalDidUpdateSearchTotal(nil)
+            (delegate as? any TerminalSurfaceSearchDelegate)?
+                .terminalDidUpdateSearchSelected(nil)
+
         default:
             TerminalDebugLog.log(
                 .actions,
