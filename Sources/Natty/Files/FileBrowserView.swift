@@ -19,6 +19,7 @@ struct FileColumnHeader<Endpoint: View>: View {
     var onFilterFocusChange: (Bool) -> Void = { _ in }
     @ViewBuilder var endpoint: () -> Endpoint
     @Environment(\.windowChrome) private var chrome
+    @Environment(\.workspaceGradientStyle) private var gradientStyle
     @Environment(\.isShellTransparent) private var isShellTransparent
     @Environment(\.workspaceTitlebarLeadingInset) private var titlebarLeadingInset
     @State private var showingFilter = false
@@ -46,21 +47,31 @@ struct FileColumnHeader<Endpoint: View>: View {
     }
 
     private var filterField: some View {
-        TextField(String(localized: "Filter"), text: $column.filter)
-            .textFieldStyle(.roundedBorder)
-            .focused($filterFocused)
-            .background(FilePointerObserver {
-                column.isFilterFocused = true
-                workspace.focus(column)
-                onFilterFocusChange(true)
-            })
-            .accessibilityLabel(Text("Filter"))
-            .accessibilityIdentifier("files.filter")
-            .onExitCommand {
-                column.filter = ""
-                showingFilter = false
-                filterFocused = false
+        let field = TextField(String(localized: "Filter"), text: $column.filter)
+        return Group {
+            if let fill = chrome.gradientControlFill(for: gradientStyle, isFocused: filterFocused) {
+                field.textFieldStyle(.plain)
+                    .foregroundStyle(chrome.text)
+                    .padding(.horizontal, Theme.Space.s)
+                    .frame(height: 24)
+                    .background(fill, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+            } else {
+                field.textFieldStyle(.roundedBorder)
             }
+        }
+        .focused($filterFocused)
+        .background(FilePointerObserver {
+            column.isFilterFocused = true
+            workspace.focus(column)
+            onFilterFocusChange(true)
+        })
+        .accessibilityLabel(Text("Filter"))
+        .accessibilityIdentifier("files.filter")
+        .onExitCommand {
+            column.filter = ""
+            showingFilter = false
+            filterFocused = false
+        }
     }
 
     // MARK: Navigation and actions
@@ -77,6 +88,7 @@ struct FileColumnHeader<Endpoint: View>: View {
                 }
                 .popover(isPresented: Binding(get: { isWindowToolbar && showingFilter }, set: { showingFilter = $0 })) {
                     filterField.frame(width: 220).padding(Theme.Space.m)
+                        .background { if gradientStyle != .solid { WorkspaceBackdrop(chrome: chrome, style: gradientStyle) } }
                 }
             }
             FamilyMenu("Actions") {
@@ -120,6 +132,7 @@ struct FileColumnView: View {
     @ObservedObject var column: FileColumn
     var filterFocused = false
     @Environment(\.windowChrome) private var chrome
+    @Environment(\.workspaceGradientStyle) private var gradientStyle
     @Environment(\.controlActiveState) private var controlActiveState
     @FocusState private var focused: Bool
     @State private var editingPath = false
@@ -208,7 +221,9 @@ struct FileColumnView: View {
                     }
                 }
                 .background(RoundedRectangle(cornerRadius: Theme.Radius.control)
-                    .fill(editingPath || pathHovered ? chrome.elevated : Color.clear))
+                    .fill(editingPath || pathHovered
+                          ? (chrome.gradientControlFill(for: gradientStyle, isFocused: pathFieldFocused) ?? chrome.elevated)
+                          : Color.clear))
                 .familyFocusRing(pathFieldFocused)
                 .onHover { pathHovered = $0 }
 

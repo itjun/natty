@@ -20,6 +20,7 @@ private struct FilePreviewEditor: View {
     let source: FileColumn.Preview
     @Environment(\.dismiss) private var dismiss
     @Environment(\.windowChrome) private var chrome
+    @Environment(\.workspaceGradientStyle) private var gradientStyle
     @State private var original: TextFile.Decoded?
     @State private var draft = ""
     @State private var editor = CommandLiteralTextView(frame: .zero)
@@ -30,7 +31,7 @@ private struct FilePreviewEditor: View {
         VStack(alignment: .leading, spacing: Theme.Space.m) {
             Text(verbatim: source.entry.name).font(.headline).help(source.entry.path)
             if original != nil {
-                CommandLiteralEditor(text: $draft, textColor: NSColor(chrome.text), backgroundColor: NSColor(chrome.background),
+                CommandLiteralEditor(text: $draft, textColor: NSColor(chrome.text), backgroundColor: gradientStyle == .solid ? NSColor(chrome.background) : .clear,
                                      identifier: "files.preview.editor", editor: editor)
                     .disabled(isSaving)
             } else if error == nil {
@@ -46,7 +47,8 @@ private struct FilePreviewEditor: View {
             }
         }
         .padding().frame(width: SheetLayout.commandEditor, height: SheetLayout.commandEditorHeight)
-        .background(chrome.background).foregroundStyle(chrome.text)
+        .background { WorkspaceBackdrop(chrome: chrome, style: gradientStyle) }
+        .foregroundStyle(chrome.text)
         .interactiveDismissDisabled(isSaving || (original != nil && draft != original?.text))
         .task {
             do {

@@ -6,6 +6,7 @@ import SwiftUI
 /// Opened from the Files area, the chosen hosts become remote tabs there instead.
 struct HostPicker: View {
     @Environment(\.windowChrome) private var chrome
+    @Environment(\.workspaceGradientStyle) private var gradientStyle
     @Environment(\.controlActiveState) private var controlActiveState
     @ObservedObject var model: AppModel
     @ObservedObject var window: WindowState
@@ -201,10 +202,10 @@ struct HostPicker: View {
             }
             .padding(.horizontal, Theme.Space.l)
             .padding(.vertical, Theme.Space.m)
-            .background(chrome.sidebarBackground)
+            .background(gradientStyle == .solid ? chrome.sidebarBackground : Color.clear)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(chrome.background)
+        .background(gradientStyle == .solid ? chrome.background : Color.clear)
         .onAppear {
             highlighted = orderedAliases.first
         }
@@ -252,7 +253,8 @@ struct HostPicker: View {
         .frame(height: SheetLayout.searchFieldHeight)
         .background(
             RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                .fill(searchFocused ? chrome.sidebarBackground : chrome.elevated)
+                .fill(chrome.gradientControlFill(for: gradientStyle, isFocused: searchFocused)
+                      ?? (searchFocused ? chrome.sidebarBackground : chrome.elevated))
         )
         .familyFocusRing(searchFocused)
     }
