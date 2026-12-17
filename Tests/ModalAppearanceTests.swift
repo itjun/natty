@@ -140,9 +140,14 @@ import SwiftUI
         for dark in [true, false] {
             defaults.set(dark ? "dark" : "light", forKey: TerminalAppearance.storageKey)
             AppearanceDriver.shared.reapply()
-            await settle()
-            checkSurface((rootDialog.contentView as! FamilyModalBackdrop).card!, dark: dark, name: "workspace confirmation")
+            for style in [WorkspaceGradient.canopy, .solid] {
+                defaults.set(style.rawValue, forKey: WorkspaceGradient.storageKey)
+                await settle()
+                checkSurface((rootDialog.contentView as! FamilyModalBackdrop).card!, dark: dark,
+                             name: "workspace confirmation \(style)", style: style)
+            }
         }
+        defaults.removeObject(forKey: WorkspaceGradient.storageKey)
         rootDialog.cancelOperation(nil)
         try await until { owner.childWindows?.isEmpty != false && state.quickCommandConfirmation == nil }
         print("CHECKED: actual workspace confirmation inherits light/dark appearance")
@@ -360,7 +365,8 @@ import SwiftUI
         print("CHECKED: command context menu owns right/control-click press and release; terminal and normal selection remain available")
     }
 
-    @MainActor static func checkSurface(_ view: NSView, dark: Bool, name: String, notification: Bool = false) {
+    @MainActor static func checkSurface(_ view: NSView, dark: Bool, name: String, notification: Bool = false,
+                                        style: WorkspaceGradient = .solid) {
         view.layoutSubtreeIfNeeded(); view.displayIfNeeded()
         let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
         view.cacheDisplay(in: view.bounds, to: bitmap)
@@ -369,17 +375,35 @@ import SwiftUI
         let chrome = notification ? WindowChrome.resolve(isDark: dark) : WindowChrome.workspace(isDark: dark)
         // cacheDisplay is tagged with the display ICC profile; compare in that
         // space instead of interpreting those channels as untagged sRGB.
-        let expected = NSColor(notification ? chrome.notificationBackground : chrome.background).usingColorSpace(bitmap.colorSpace)!
+        let expected: NSColor
+        if style == .solid {
+            expected = NSColor(notification ? chrome.notificationBackground : chrome.background).usingColorSpace(bitmap.colorSpace)!
+        } else {
+            let palette = TerminalThemePreferences.selected(isDark: chrome.isDark).palette
+            let reference = WorkspaceGradientLayer(colors: palette, style: style)
+                .frame(width: view.bounds.width, height: view.bounds.height)
+                .background(chrome.background)
+            let sample = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            let context = NSGraphicsContext(bitmapImageRep: sample)!.cgContext
+            context.scaleBy(x: sample.size.width / view.bounds.width, y: sample.size.height / view.bounds.height)
+            let scale = CGFloat(bitmap.pixelsWide) / view.bounds.width
+            ImageRenderer(content: reference).render(rasterizationScale: scale) { _, draw in draw(context) }
+            expected = sample.colorAt(x: sample.pixelsWide / 2, y: 8)!
+        }
         expect(pixel.alphaComponent == 1 && abs(pixel.redComponent - expected.redComponent) < 0.03 && abs(pixel.greenComponent - expected.greenComponent) < 0.03 && abs(pixel.blueComponent - expected.blueComponent) < 0.03, "\(name): \(dark ? "dark" : "light") surface, actual \(pixel)")
         let expectedChromeText = NSColor(chrome.text).usingColorSpace(.sRGB)!
         let expectedSystemText = NSColor(SystemTheme.color(.labelColor, isDark: dark)).usingColorSpace(.sRGB)!
         for object in elements(view) {
             let color: NSColor?
             let expectedText: NSColor
-            if let field = object as? CommandLiteralTextField { color = field.textColor; expectedText = expectedSystemText }
+            if let field = object as? CommandLiteralTextField {
+                color = field.textColor
+                expectedText = style == .solid ? expectedSystemText : expectedChromeText
+                expect(field.drawsBackground == (style == .solid), "\(name): input background follows gradient mode")
+            }
             else if let editor = object as? CommandLiteralTextView {
                 color = editor.textColor
-                expectedText = editor.isFieldEditor ? expectedSystemText : expectedChromeText
+                expectedText = editor.isFieldEditor && style == .solid ? expectedSystemText : expectedChromeText
             }
             else if let field = object as? FamilyNativeTextField { color = field.textColor; expectedText = expectedSystemText }
             else { continue }
