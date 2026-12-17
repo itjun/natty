@@ -8,6 +8,9 @@ struct HostPicker: View {
     @Environment(\.windowChrome) private var chrome
     @Environment(\.workspaceGradientStyle) private var gradientStyle
     @Environment(\.controlActiveState) private var controlActiveState
+    @Environment(\.accessibilityReduceMotion) private var isMotionReduced
+    @Namespace private var hostSelection
+    @State private var hasAppeared = false
     @ObservedObject var model: AppModel
     @ObservedObject var window: WindowState
     @State private var query = ""
@@ -167,6 +170,7 @@ struct HostPicker: View {
                                 }
                             }
                         }
+                        .animation(isMotionReduced ? nil : Theme.Motion.glide(0.17), value: query)
                         .padding(.horizontal, Theme.Space.l)
                         .padding(.bottom, Theme.Space.l)
                     }
@@ -206,7 +210,12 @@ struct HostPicker: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(gradientStyle == .solid ? chrome.background : Color.clear)
+        .opacity(hasAppeared || isMotionReduced ? 1 : 0.47)
+        .scaleEffect(hasAppeared || isMotionReduced ? 1 : 0.988)
+        .offset(y: hasAppeared || isMotionReduced ? 0 : -9)
+        .animation(isMotionReduced ? nil : Theme.Motion.glide(0.215), value: hasAppeared)
         .onAppear {
+            hasAppeared = true
             highlighted = orderedAliases.first
         }
     }
@@ -310,8 +319,10 @@ struct HostPicker: View {
         .frame(minHeight: SheetLayout.pickerRowHeight)
         .padding(.vertical, Theme.Space.xs)
         .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                .fill(rowFill(highlighted: isHighlighted, ticked: isTicked))
+            MovingSelection(namespace: hostSelection, isSelected: isHighlighted && !isTicked,
+                            fill: rowFill(highlighted: isHighlighted, ticked: isTicked),
+                            shape: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous),
+                            duration: 0.145)
         )
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
