@@ -178,7 +178,7 @@ private final class CommandLiteralFieldCell: NSTextFieldCell {
 
 }
 
-private extension NSTextField {
+extension NSTextField {
     func applyInputColors(text: NSColor, background: NSColor) {
         // 圆角边框会自行绘制底色，透明模式由外层统一绘制输入框。
         let isOpaqueField = background.alphaComponent > 0

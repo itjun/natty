@@ -45,6 +45,19 @@ enum WorkspaceGradient: String, CaseIterable, Identifiable {
     }
 }
 
+extension EnvironmentValues {
+    /// 只有铺设了整窗背景的容器才传入渐变，其他原生宿主保留实色。
+    @Entry var workspaceGradientStyle: WorkspaceGradient = .solid
+}
+
+extension WindowChrome {
+    /// 共享半透明衬色，纯色模式由各控件保留原底色。
+    func gradientControlFill(for style: WorkspaceGradient, isFocused: Bool = false) -> Color? {
+        guard style != .solid else { return nil }
+        return isFocused ? accent.opacity(0.14) : text.opacity(isDark ? 0.06 : 0.045)
+    }
+}
+
 /// 主窗口和主题缩略图都用整张画布的相对坐标，分屏和侧栏不参与定位。
 struct WorkspaceGradientLayer: View {
     let colors: TerminalThemeColors
