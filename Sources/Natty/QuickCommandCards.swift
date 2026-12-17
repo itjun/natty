@@ -99,6 +99,7 @@ struct QuickCommandDirectorySectionHeader: View {
     let kind: QuickCommandDirectoryGroupKind
     let isLocalCollection: Bool
     let count: Int
+    @Environment(\.workspaceGradientStyle) private var gradientStyle
     @Environment(\.windowChrome) private var chrome
 
     var body: some View {
@@ -119,7 +120,7 @@ struct QuickCommandDirectorySectionHeader: View {
                     .foregroundStyle(chrome.secondary)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
-                    .background(chrome.background.opacity(0.65), in: RoundedRectangle(cornerRadius: 4))
+                    .background(chrome.gradientControlFill(for: gradientStyle) ?? chrome.background.opacity(0.65), in: RoundedRectangle(cornerRadius: 4))
             }
             Spacer(minLength: 0)
             Text(verbatim: String(count))
@@ -170,10 +171,11 @@ struct QuickCommandDirectorySectionHeader: View {
 struct QuickCommandCodeBlock: View {
     let command: String
     @Environment(\.windowChrome) private var chrome
-    @Environment(\.commandLibraryGradientFill) private var gradientFill
+    @Environment(\.workspaceGradientStyle) private var gradientStyle
     @State private var isCopied = false
 
     var body: some View {
+        let gradientFill = chrome.gradientControlFill(for: gradientStyle)
         let palette = QuickCommandCodePalette(chrome: chrome, gradientFill: gradientFill)
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
         let minimumHeight: CGFloat = 56
@@ -212,9 +214,10 @@ struct QuickCommandCodeBlock: View {
 struct QuickCommandParametersGrid: View {
     let parameters: [QuickCommandFlagParameter]
     @Environment(\.windowChrome) private var chrome
-    @Environment(\.commandLibraryGradientFill) private var gradientFill
+    @Environment(\.workspaceGradientStyle) private var gradientStyle
 
     var body: some View {
+        let gradientFill = chrome.gradientControlFill(for: gradientStyle)
         let palette = QuickCommandCodePalette(chrome: chrome, gradientFill: gradientFill)
         return VStack(alignment: .leading, spacing: Theme.Space.s) {
             Text("Parameters")

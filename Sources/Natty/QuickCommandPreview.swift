@@ -10,6 +10,7 @@ struct QuickCommandPreviewContent: View {
     let maximumWidth: CGFloat
     let onExecuted: () -> Void
     @Environment(\.windowChrome) private var chrome
+    @AppStorage(WorkspaceGradient.storageKey) private var gradientStyle = WorkspaceGradient.defaultStyle
 
     private var isCurrentTarget: Bool { model.quickCommandContext(in: window) == context }
 
@@ -72,7 +73,7 @@ struct QuickCommandPreviewContent: View {
         .padding(SheetLayout.commandPreviewInset).frame(width: previewWidth)
         .foregroundStyle(chrome.text)
         .background(chrome.text.opacity(chrome.isDark ? 0.06 : 0.035))
-        .background(chrome.background)
+        .background { WorkspaceBackdrop(chrome: chrome, style: gradientStyle) }
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.card))
         .accessibilityElement(children: .contain).accessibilityIdentifier("quickCommands.preview")
     }

@@ -32,7 +32,7 @@ struct QuickCommandEditor: View {
     private let collection: QuickCommandCollection
     private let isNew: Bool
     private let isWorkspaceCard: Bool
-    @Environment(\.commandLibraryGradientFill) private var gradientFill
+    @Environment(\.workspaceGradientStyle) private var gradientStyle
     let onDirtyChange: (Bool) -> Void
     let onSaved: (QuickCommand) -> Void
     let onClose: () -> Void
@@ -141,8 +141,8 @@ struct QuickCommandEditor: View {
         let visibleLines = min(value.split(separator: "\n", maxSplits: 7, omittingEmptySubsequences: false).count, 7)
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.control)
         let background: Color
-        if let gradientFill {
-            background = editable && commandFocused ? chrome.accent.opacity(0.14) : gradientFill
+        if let fill = chrome.gradientControlFill(for: gradientStyle, isFocused: editable && commandFocused) {
+            background = fill
         } else if editable {
             background = commandFocused ? chrome.sidebarBackground : chrome.elevated
         } else {
@@ -172,7 +172,7 @@ struct QuickCommandEditor: View {
                 }
                 .padding(.horizontal, Theme.Space.s)
                 .frame(height: Theme.Control.height)
-                .background(gradientFill ?? chrome.elevated,
+                .background(chrome.gradientControlFill(for: gradientStyle) ?? chrome.elevated,
                             in: RoundedRectangle(cornerRadius: Theme.Radius.control))
                 .contentShape(Rectangle())
             }

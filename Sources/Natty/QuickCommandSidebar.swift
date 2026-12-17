@@ -189,7 +189,7 @@ struct QuickCommandSidebar: View {
                 .accessibilityIdentifier("quickCommands.copy." + item.id.uuidString)
             }
             .padding(12)
-            .background(chrome.readingBackground,
+            .background(chrome.gradientControlFill(for: gradientStyle) ?? chrome.readingBackground,
                         in: RoundedRectangle(cornerRadius: Theme.Radius.control))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("quickCommands.codeBlock." + tabID.uuidString)
@@ -380,8 +380,9 @@ struct CommandTextField: View {
     var symbol: String?
     var onMoveSelection: ((Int) -> Void)?
     @Environment(\.windowChrome) private var chrome
-    @Environment(\.commandLibraryGradientFill) private var gradientFill
+    @Environment(\.workspaceGradientStyle) private var gradientStyle
     var body: some View {
+        let gradientFill = chrome.gradientControlFill(for: gradientStyle)
         let isGradientVisible = gradientFill != nil
         Group {
             if symbol == "magnifyingglass" {
@@ -405,6 +406,7 @@ struct CommandDialog<Content: View, Actions: View>: View {
     let close: () -> Void
     @ViewBuilder let content: () -> Content
     @ViewBuilder let actions: () -> Actions
+    @Environment(\.workspaceGradientStyle) private var gradientStyle
     @Environment(\.windowChrome) private var chrome
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -418,13 +420,15 @@ struct CommandDialog<Content: View, Actions: View>: View {
             content().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             Divider()
             HStack { Spacer(); actions() }
-        }.padding(SheetLayout.dialogInset).foregroundStyle(chrome.text).background(chrome.background)
+        }.padding(SheetLayout.dialogInset).foregroundStyle(chrome.text)
+            .background(gradientStyle == .solid ? chrome.background : Color.clear)
     }
 }
 
 struct CommandCodePreview: View {
     let text: String
     var wrapsLines = false
+    @Environment(\.workspaceGradientStyle) private var gradientStyle
     @Environment(\.windowChrome) private var chrome
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -432,7 +436,7 @@ struct CommandCodePreview: View {
             ScrollView(wrapsLines ? .vertical : [.horizontal, .vertical], showsIndicators: false) {
                 Text(verbatim: text).font(.system(size: 13, design: .monospaced)).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .topLeading).padding(12)
-            }.background(chrome.elevated).clipShape(RoundedRectangle(cornerRadius: 4))
+            }.background(chrome.gradientControlFill(for: gradientStyle) ?? chrome.elevated).clipShape(RoundedRectangle(cornerRadius: 4))
         }
     }
 }
