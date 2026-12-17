@@ -208,6 +208,7 @@ struct SettingsView: View {
             .clipped()
             .ignoresSafeArea(edges: .top)
             // 原生分栏各有独立的 hosting root，材质和配色须传给所有设置卡片。
+            .environment(\.workspaceGradientStyle, gradientStyle)
             .environment(\.windowChrome, chrome)
             .environment(\.isShellTransparent, isShellTransparent)
             .preferredColorScheme(colorScheme)
@@ -427,7 +428,7 @@ struct SettingsView: View {
         .padding(.horizontal, Theme.Space.m)
         .background(
             RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                .fill(chrome.background)
+                .fill(chrome.gradientControlFill(for: gradientStyle) ?? chrome.background)
         )
     }
 
@@ -456,7 +457,7 @@ struct SettingsView: View {
         .fixedSize(horizontal: true, vertical: false)
         .background(
             RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                .fill(chrome.trackFill)
+                .fill(chrome.gradientControlFill(for: gradientStyle) ?? chrome.trackFill)
         )
     }
 

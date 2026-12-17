@@ -83,6 +83,7 @@ struct RootView: View {
                         .environment(\.workspaceTitlebarLeadingInset, collapsed ? 132 : 0)
                         .ignoresSafeArea(edges: .top)
                         .scrollIndicators(.never)
+                        .environment(\.workspaceGradientStyle, gradientStyle)
                         .environment(\.windowChrome, chrome)
                         .environment(\.isShellTransparent, appearanceDriver.isShellTransparent)
                         .tint(chrome.accent).font(Theme.Font.body)
@@ -148,6 +149,7 @@ struct RootView: View {
         }
         // Environment flows inward: include every modal anchor in the workspace
         // appearance so its separate hosting view never captures the default palette.
+        .environment(\.workspaceGradientStyle, gradientStyle)
         .environment(\.windowChrome, chrome)
         .tint(chrome.accent).font(Theme.Font.body)
         .preferredColorScheme(appearanceDriver.interfaceColorScheme)
@@ -356,7 +358,7 @@ struct RootView: View {
         }
         .padding(Theme.Space.s)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(sidebarChrome.elevated)
+        .background(sidebarChrome.gradientControlFill(for: gradientStyle) ?? sidebarChrome.elevated)
     }
 
     @ViewBuilder private var selectionActionButtons: some View {
@@ -986,6 +988,7 @@ struct SidebarIconButton: View {
 
 /// Fills the terminal area while nothing is open: a glyph, the hint, and the two ways to start.
 struct TerminalEmptyState: View {
+    @Environment(\.workspaceGradientStyle) private var gradientStyle
     var chrome: WindowChrome
     var hint: String
     var localTerminalShortcut: String
@@ -1025,7 +1028,7 @@ struct TerminalEmptyState: View {
         }
         .padding(Theme.Space.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(chrome.readingBackground)
+        .background(gradientStyle == .solid ? chrome.readingBackground : Color.clear)
     }
 }
 

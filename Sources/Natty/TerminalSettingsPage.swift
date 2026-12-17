@@ -14,6 +14,7 @@ extension EnvironmentValues {
 /// One setting inside a `SettingsCard`: title, a one-line explanation, the Ghostty key it maps to
 /// (so the official docs can be looked up), and the control on the right.
 struct SettingsRow<Control: View>: View {
+    @Environment(\.workspaceGradientStyle) private var gradientStyle
     @Environment(\.windowChrome) private var chrome
     @State private var showsConfigurationHelp = false
     let title: String.LocalizationValue
@@ -104,7 +105,7 @@ struct SettingsRow<Control: View>: View {
                         .padding(Theme.Space.l)
                         .frame(width: SettingsLayout.configurationHelpWidth, alignment: .leading)
                         .foregroundStyle(chrome.text)
-                        .background(chrome.background)
+                        .background { WorkspaceBackdrop(chrome: chrome, style: gradientStyle) }
                     }
                 }
             }

@@ -83,6 +83,7 @@ private struct PendingShortcutConflict {
 /// Settings → Keyboard Shortcuts: every `AppShortcutID` by group, each with a recorder field and a
 /// restore-default button. Changes are written through `AppShortcuts` and take effect at once.
 struct ShortcutsSettingsPage: View {
+    @Environment(\.workspaceGradientStyle) private var gradientStyle
     @Environment(\.windowChrome) private var chrome
     @AppStorage(AppShortcuts.revisionKey) private var shortcutsRevision = 0
     @ObservedObject private var recorder = ShortcutRecorder.shared
@@ -241,7 +242,8 @@ struct ShortcutsSettingsPage: View {
                 .frame(width: SettingsLayout.shortcutRecorderWidth, height: SettingsLayout.shortcutRecorderHeight)
                 .background(
                     RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                        .fill(recording ? chrome.sidebarBackground : chrome.elevated)
+                        .fill(chrome.gradientControlFill(for: gradientStyle, isFocused: recording)
+                              ?? (recording ? chrome.sidebarBackground : chrome.elevated))
                 )
                 .contentShape(Rectangle())
         }
@@ -346,7 +348,8 @@ struct ShortcutsSettingsPage: View {
         .frame(height: SettingsLayout.shortcutSearchHeight)
         .background(
             RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                .fill(searchFocused ? chrome.sidebarBackground : chrome.elevated)
+                .fill(chrome.gradientControlFill(for: gradientStyle, isFocused: searchFocused)
+                      ?? (searchFocused ? chrome.sidebarBackground : chrome.elevated))
         )
         .familyFocusRing(searchFocused)
     }

@@ -174,6 +174,7 @@ private final class FamilySliderCell: NSSliderCell {
 }
 
 struct FamilyNumberInput: View {
+    @Environment(\.workspaceGradientStyle) private var gradientStyle
     @Environment(\.settingsControlTitle) private var settingsControlTitle
     @Binding var value: Int
     var range: ClosedRange<Int>
@@ -193,7 +194,8 @@ struct FamilyNumberInput: View {
                 .disabled(value >= range.upperBound).accessibilityLabel(Text("Increase"))
         }
         .buttonStyle(FamilyButtonStyle()).foregroundStyle(chrome.text)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(focused ? chrome.sidebarBackground : chrome.elevated))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(
+            chrome.gradientControlFill(for: gradientStyle, isFocused: focused) ?? (focused ? chrome.sidebarBackground : chrome.elevated)))
         .familyFocusRing(focused)
         .onAppear { draft = String(value) }.onChange(of: value) { _, number in draft = String(number) }
         .onChange(of: focused) { _, active in if !active { commitDraft() } }

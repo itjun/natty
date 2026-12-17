@@ -15,6 +15,7 @@ struct TerminalThemeSettingsPage: View {
     var body: some View {
         GeometryReader { geometry in
             let count = SettingsLayout.themeColumnCount(width: geometry.size.width)
+            let searchFill = chrome.gradientControlFill(for: gradientStyle)
             VStack(spacing: Theme.Space.l) {
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
                     HStack(alignment: .top, spacing: Theme.Space.xl) {
@@ -27,8 +28,10 @@ struct TerminalThemeSettingsPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 NativeSearchField(text: $search, placeholder: String(localized: "Search Ghostty Themes"),
                                   identifier: "themes.search", textColor: NSColor(chrome.text),
-                                  backgroundColor: NSColor(chrome.elevated))
+                                  backgroundColor: searchFill == nil ? NSColor(chrome.elevated) : .clear)
+                    .padding(.horizontal, searchFill == nil ? 0 : Theme.Space.s)
                     .frame(height: SettingsLayout.shortcutSearchHeight)
+                    .background(searchFill ?? .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
                 if let issue = preferences.error ?? TerminalThemeCatalog.shared.issue {
                     Text(verbatim: issue)
                         .foregroundStyle(chrome.warning)
