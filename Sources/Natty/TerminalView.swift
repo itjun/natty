@@ -1734,7 +1734,7 @@ final class TerminalHostView: NSView {
             // 动画作用于原生容器，不移动或缩放 Metal 画布，也不改变 PTY 尺寸。
             wantsLayer = true
             let animation = CABasicAnimation(keyPath: "opacity")
-            animation.fromValue = 0
+            animation.fromValue = 0.47
             animation.toValue = 1
             animation.duration = Theme.Motion.terminalDuration
             animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
