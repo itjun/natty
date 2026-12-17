@@ -14,17 +14,17 @@ struct SplitShade: Equatable {
     }
 }
 
-/// 分屏压暗。整块铺暗，焦点处挖空，再跟着焦点滑过去。单屏不画。
+/// 蒙层在当前分屏处挖空，切换焦点时滑移。只有文件页在挖空处额外补光。
 struct SplitFocusBackdrop: View {
     var isSplit: Bool
     var layout: CGRect
     var focusedFrame: CGRect?
     var focusedID: UUID?
     var recessFill: Color
-    var focusShade: SplitShade
+    var focusShade: SplitShade? = nil
     var focusLightAnimation: Animation?
     var cutoutID: String
-    var lightID: String
+    var lightID: String? = nil
 
     var body: some View {
         if isSplit, let focusedFrame, let focusedID {
@@ -43,7 +43,7 @@ struct SplitFocusBackdrop: View {
                         .animation(focusLightAnimation, value: focusedID)
                 }
                 .compositingGroup()
-                if focusShade.opacity > 0 {
+                if let focusShade, focusShade.opacity > 0 {
                     Rectangle()
                         .fill(focusShade.color)
                         .frame(width: focusedFrame.width, height: focusedFrame.height)
@@ -52,7 +52,6 @@ struct SplitFocusBackdrop: View {
                         .animation(focusLightAnimation, value: focusedID)
                 }
             }
-            .zIndex(0.5)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
         }
@@ -75,6 +74,27 @@ struct TerminalCanvas: View {
     static func focusShadeAnimation(animated: Bool) -> Animation? {
         guard animated else { return nil }
         return .easeInOut(duration: focusShadeDuration)
+    }
+
+    /// 选中分屏保留主题原色。蒙层盖在内容上方，让显式 ANSI 色块也随失焦淡化。
+    static func terminalSplitMask(layout: CGRect, frames: [UUID: CGRect], focusedID: UUID?,
+                                  isDark: Bool, isMaskEnhanced: Bool, animation: Animation?) -> some View {
+        let opacity: Double
+        if isDark {
+            opacity = isMaskEnhanced ? 0.24 : 0.16
+        } else {
+            opacity = isMaskEnhanced ? 0.10 : 0.05
+        }
+        return SplitFocusBackdrop(
+            isSplit: frames.count > 1,
+            layout: layout,
+            focusedFrame: focusedID.flatMap { frames[$0] },
+            focusedID: focusedID,
+            recessFill: Color.black.opacity(opacity),
+            focusLightAnimation: animation,
+            cutoutID: "terminal.splitFocusCutout"
+        )
+        .zIndex(4.5)
     }
 
     @Environment(\.windowChrome) private var chrome
@@ -181,7 +201,6 @@ struct TerminalCanvas: View {
             let isSplit = frames.count > 1
             let layoutSignature = PaneLayout.focusMotionSignature(root)
             let focusedTabID = window.section == .terminals ? window.selectedTabID : nil
-            let focusedFrame = focusedTabID.flatMap { frames[$0] }
             let canAnimateFocusLight = PaneLayout.animatesFocusSlide(
                 previousSignature: focusLayoutSignature,
                 signature: layoutSignature,
@@ -191,13 +210,6 @@ struct TerminalCanvas: View {
             let focusLightAnimation = Self.focusLightAnimation(animated: canAnimateFocusLight)
             let focusShadeAnimation = Self.focusShadeAnimation(animated: canAnimateFocusLight)
             let theme = TerminalThemePreferences.selected(isDark: interfaceIsDark)
-            let paneChrome = themedPaneChrome(theme)
-            let paneBackground = TerminalCanvas.splitBackgroundRGB(paneChrome.background)
-            let isContrastIncreased = contrast == .increased
-            let focusShade = TerminalCanvas.splitFocusShade(
-                background: paneBackground, isTransparencyReduced: isTransparencyReduced, isContrastIncreased: isContrastIncreased)
-            let recessFill = TerminalCanvas.splitRecessFill(
-                background: paneBackground, isTransparencyReduced: isTransparencyReduced, isContrastIncreased: isContrastIncreased)
             let paneHeaderHeight = Self.headerHeight(for: layout)
             let fallbackContent = Self.contentFrame(layout, headerHeight: 0)
             // Only this window's terminals get a view here. A terminal shown in another window
@@ -207,18 +219,8 @@ struct TerminalCanvas: View {
             let liveIDs = Set(ownTabs.map(\.id))
             let _ = dropRelay.sync(frames: frames, model: model, window: window)
             ZStack(alignment: .topLeading) {
+                // 背景由整窗统一绘制，分屏只在上方叠加焦点蒙层。
                 Color.clear
-                SplitFocusBackdrop(
-                    isSplit: isSplit,
-                    layout: layout,
-                    focusedFrame: focusedFrame,
-                    focusedID: focusedTabID,
-                    recessFill: recessFill,
-                    focusShade: focusShade,
-                    focusLightAnimation: focusLightAnimation,
-                    cutoutID: "terminal.splitFocusCutout",
-                    lightID: "terminal.splitFocusLight"
-                )
                 ForEach(ownTabs) { tab in
                     let content = frames[tab.id].map { Self.terminalContentFrame($0, isFloating: isShellTransparent, accessoryHeight: findBarInset(tab)) }
                     let drawn = content ?? lastContentFrame[tab.id] ?? fallbackContent
@@ -285,19 +287,11 @@ struct TerminalCanvas: View {
                 ForEach(model.tabs.filter { !$0.content.isTerminal && frames[$0.id] != nil }) { tab in
                     if let frame = frames[tab.id] {
                         let content = ShellLayout.contentFrame(frame, isFloating: isShellTransparent)
-                        let cardHeader: CGFloat = 0
                         PaneContentView(model: model, window: window, tab: tab)
                             .frame(width: content.width, height: content.height)
-                            .padding(.top, cardHeader)
-                            .background(alignment: .top) {
-                                if isShellTransparent {
-                                    chrome.background.opacity(ShellLayout.fileOpacity)
-                                        .frame(height: cardHeader).allowsHitTesting(false)
-                                }
-                            }
                             .modifier(FloatingContentSurface())
                             .environment(\.windowChrome, chrome)
-                            .position(x: content.midX, y: content.midY - cardHeader / 2)
+                            .position(x: content.midX, y: content.midY)
                             .zIndex(1)
                     }
                 }
@@ -309,21 +303,9 @@ struct TerminalCanvas: View {
                                        isDimmed: isDimmed, shadeAnimation: focusShadeAnimation)
                     }
                 }
-                if isSplit {
-                    ForEach(dividers) { divider in
-                        let isVertical = divider.axis == .vertical
-                        Rectangle()
-                            .fill(TerminalCanvas.splitDividerFill(isDark: paneChrome.isDark))
-                            .frame(
-                                width: isVertical ? 1 : divider.frame.width,
-                                height: isVertical ? divider.frame.height : 1
-                            )
-                            .position(x: divider.frame.midX, y: divider.frame.midY)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                            .zIndex(4.5)
-                    }
-                }
+                TerminalCanvas.terminalSplitMask(
+                    layout: layout, frames: frames, focusedID: focusedTabID, isDark: theme.isDark,
+                    isMaskEnhanced: isTransparencyReduced || contrast == .increased, animation: focusLightAnimation)
                 ForEach(dividers) { divider in
                     dividerControl(divider, in: layout)
                 }

@@ -96,8 +96,7 @@ import SwiftUI
                 }
             }
         }
-        checkSplitShade()
-        checkSplitFocusCutout()
+        SidebarAppearanceTests.checkSplitFrames()
         defaults.set("system", forKey: TerminalAppearance.storageKey)
         driver.reapply()
         SidebarAppearanceTests.expect(driver.isDark == TerminalAppearance.systemIsDark, "follow system appearance")
@@ -114,88 +113,43 @@ import SwiftUI
         }
     }
 
-    @MainActor static func checkSplitShade() {
-        let white = Natty.RGBColor(red: 1, green: 1, blue: 1)
-        let black = Natty.RGBColor(red: 0, green: 0, blue: 0)
-        let warm = RGBColor(ghosttyHex: "F3E6C8")!
-        let neutralDark = RGBColor(ghosttyHex: "1B1B1B")!
-        let neutralLight = RGBColor(ghosttyHex: "E6E6E6")!
-        let focusWhite = TerminalCanvas.splitFocusShade(background: white, isTransparencyReduced: false, isContrastIncreased: false)
-        let recessWhite = TerminalCanvas.splitRecessShade(background: white, isTransparencyReduced: false, isContrastIncreased: false)
-        expect(focusWhite.opacity < 0.02, "纯白底不再铺一层看不见的白")
-        expect(recessWhite.opacity > 0.05, "纯白底靠压暗非焦点拉开差别")
-        let focusBlack = TerminalCanvas.splitFocusShade(background: black, isTransparencyReduced: false, isContrastIncreased: false)
-        let recessBlack = TerminalCanvas.splitRecessShade(background: black, isTransparencyReduced: false, isContrastIncreased: false)
-        expect(recessBlack.opacity < 0.02, "纯黑底不再铺一层看不见的黑")
-        expect(focusBlack.opacity > 0.08, "纯黑底靠提亮焦点拉开差别")
-        let focusWarm = TerminalCanvas.splitFocusShade(background: warm, isTransparencyReduced: false, isContrastIncreased: false)
-        let recessWarm = TerminalCanvas.splitRecessShade(background: warm, isTransparencyReduced: false, isContrastIncreased: false)
-        expect(focusWarm.red > focusWarm.blue + 0.04 && recessWarm.red > recessWarm.blue + 0.04,
-               "暖色光影沿原色变化，不被洗成灰白")
-        expect(focusWarm.opacity < 0.46, "暖色聚焦罩比纯白叠层更收着")
-        let solidRecess = TerminalCanvas.splitRecessShade(background: white, isTransparencyReduced: true, isContrastIncreased: false)
-        let solidFocus = TerminalCanvas.splitFocusShade(background: black, isTransparencyReduced: false, isContrastIncreased: true)
-        expect(solidRecess.opacity > recessWhite.opacity && solidFocus.opacity > focusBlack.opacity,
-               "减少透明度或增强对比度时光影对比更实")
-        let darkFocus = TerminalCanvas.splitFocusShade(background: neutralDark, isTransparencyReduced: false, isContrastIncreased: false)
-        let darkRecess = TerminalCanvas.splitRecessShade(background: neutralDark, isTransparencyReduced: false, isContrastIncreased: false)
-        let lightFocus = TerminalCanvas.splitFocusShade(background: neutralLight, isTransparencyReduced: false, isContrastIncreased: false)
-        let lightRecess = TerminalCanvas.splitRecessShade(background: neutralLight, isTransparencyReduced: false, isContrastIncreased: false)
-        expect(abs(darkFocus.opacity - 0.055) < 0.001 && abs(darkRecess.opacity - 0.24) < 0.001,
-               "普通深色主题保持原来的提亮和压暗")
-        expect(abs(lightFocus.opacity - 0.46) < 0.001 && abs(lightRecess.opacity - 0.036) < 0.001,
-               "普通浅色主题保持原来的提亮和压暗")
-    }
-
-    /// 挖空滑移：聚焦区露出底色，其余分屏压暗，分屏以外不铺；不能滑移时动画为空。
-    @MainActor static func checkSplitFocusCutout() {
-        let canvas = CGSize(width: 80, height: 40)
-        let layout = CGRect(x: 0, y: 0, width: 60, height: 40)
-        let focused = CGRect(x: 0, y: 0, width: 30, height: 40)
-        let recess = SplitShade(red: 0, green: 0, blue: 0, opacity: 0.5)
-        let plain = cutoutImage(canvas: canvas, layout: layout, focused: focused, isSplit: true,
-            recess: recess, light: SplitShade(red: 1, green: 1, blue: 1, opacity: 0), background: .white)
-        let hole = pixel(plain, canvas: canvas, x: 15, y: 20)
-        let dimmed = pixel(plain, canvas: canvas, x: 45, y: 20)
-        let aside = pixel(plain, canvas: canvas, x: 70, y: 20)
-        expect(hole.redComponent > 0.92 && hole.alphaComponent > 0.95, "挖空后的聚焦区保持底色，不另铺白")
-        expect(dimmed.redComponent < hole.redComponent - 0.25, "未聚焦分屏被整块压暗")
-        expect(aside.redComponent > 0.92, "压暗层停在分屏区域，不盖住右侧命令栏")
-        let single = cutoutImage(canvas: canvas, layout: layout, focused: focused, isSplit: false,
-            recess: recess, light: SplitShade(red: 1, green: 1, blue: 1, opacity: 0), background: .white)
-        expect(pixel(single, canvas: canvas, x: 45, y: 20).redComponent > 0.92, "单屏不渲染压暗层")
-        let lit = cutoutImage(canvas: canvas, layout: layout, focused: focused, isSplit: true,
-            recess: recess, light: SplitShade(red: 1, green: 1, blue: 1, opacity: 0.5), background: Color(white: 0.2))
-        let litHole = pixel(lit, canvas: canvas, x: 15, y: 20)
-        let litDim = pixel(lit, canvas: canvas, x: 45, y: 20)
-        expect(litHole.redComponent > litDim.redComponent + 0.2, "提亮层与挖空对齐，焦点比压暗区更亮")
-        let signature = "v(a+b)"
-        expect(TerminalCanvas.focusLightAnimation(animated: PaneLayout.animatesFocusSlide(
-            previousSignature: signature, signature: signature, isSplit: true, isDragging: true, isMotionReduced: false)) == nil,
-            "拖动分隔线时挖空不滑移")
-        expect(TerminalCanvas.focusLightAnimation(animated: PaneLayout.animatesFocusSlide(
-            previousSignature: signature, signature: signature, isSplit: true, isDragging: false, isMotionReduced: false)) != nil
-            && TerminalCanvas.focusLightDuration == 0.30,
-            "只改焦点时挖空按 0.30 秒光影曲线滑移")
-    }
-
-    @MainActor static func cutoutImage(canvas: CGSize, layout: CGRect, focused: CGRect, isSplit: Bool, recess: SplitShade, light: SplitShade, background: Color) -> NSBitmapImageRep {
-        let root = SplitFocusBackdrop(
-            isSplit: isSplit, layout: layout, focusedFrame: focused, focusedID: UUID(),
-            recessFill: recess.color, focusShade: light, focusLightAnimation: nil,
-            cutoutID: "test.splitFocusCutout", lightID: "test.splitFocusLight"
-        )
-        .frame(width: canvas.width, height: canvas.height)
-        .background(background)
-        let renderer = ImageRenderer(content: root)
-        renderer.scale = 1
-        return NSBitmapImageRep(cgImage: renderer.cgImage!)
-    }
-
-    @MainActor static func pixel(_ bitmap: NSBitmapImageRep, canvas: CGSize, x: CGFloat, y: CGFloat) -> NSColor {
-        let px = min(bitmap.pixelsWide - 1, max(0, Int(x / canvas.width * CGFloat(bitmap.pixelsWide))))
-        let py = min(bitmap.pixelsHigh - 1, max(0, Int(y / canvas.height * CGFloat(bitmap.pixelsHigh))))
-        return bitmap.colorAt(x: px, y: py)!.usingColorSpace(.sRGB)!
+    @MainActor static func checkSplitFrames() {
+        let left = UUID(), right = UUID()
+        let layout = PaneNode.split(SplitNode(id: UUID(), axis: .vertical, ratio: 0.5, leading: .leaf(left), trailing: .leaf(right)))
+        for width in [801, 802] {
+            let bounds = CGRect(x: 0, y: 0, width: CGFloat(width), height: 400)
+            let frames = ShellLayout.paneFrames(of: layout, in: bounds)
+            SidebarAppearanceTests.expect(frames[left]!.maxX == frames[right]!.minX
+                && frames[left]!.union(frames[right]!) == bounds, "分屏直角贴合，不预留灰缝")
+        }
+        SidebarAppearanceTests.expect(TerminalCanvas.focusShadeAnimation(animated: false) == nil
+            && TerminalCanvas.focusShadeAnimation(animated: true) != nil, "拖动分屏时停用标题淡化动画")
+        let bounds = CGRect(x: 0, y: 0, width: 80, height: 40)
+        let frames = ShellLayout.paneFrames(of: layout, in: bounds)
+        for isDark in [false, true] {
+            for focusedID in [left, right] {
+                let panes = ZStack {
+                    // 用不透明色块模拟终端前景，确保蒙层也能盖住 ANSI 背景。
+                    Color(.sRGB, red: 0, green: 1, blue: 0).zIndex(1)
+                    TerminalCanvas.terminalSplitMask(
+                        layout: bounds, frames: frames, focusedID: focusedID, isDark: isDark,
+                        isMaskEnhanced: false, animation: nil)
+                }
+                .frame(width: bounds.width, height: bounds.height)
+                let bitmap = NSBitmapImageRep(cgImage: ImageRenderer(content: panes).cgImage!)
+                    .converting(to: .sRGB, renderingIntent: .default)!
+                for (id, frame) in frames {
+                    let pixel = bitmap.colorAt(x: Int(frame.midX), y: Int(frame.midY))!
+                    if id == focusedID {
+                        SidebarAppearanceTests.expect(pixel.redComponent < 0.01 && pixel.greenComponent > 0.99,
+                            "选中分屏保留 ANSI 原色，actual=\(pixel)")
+                    } else {
+                        SidebarAppearanceTests.expect(pixel.redComponent < 0.01 && pixel.greenComponent < 0.99,
+                            "深浅主题都只压暗未选中的分屏")
+                    }
+                }
+            }
+        }
     }
 
     @MainActor static func checkSidebarSeam(in root: NSView, split: NSSplitView, chrome: WindowChrome, style: WorkspaceGradient) {

@@ -21,9 +21,6 @@ enum ShellLayout {
     static let compactTitlebarHeight: CGFloat = 32
     static let compactHeaderHeight: CGFloat = 32
     static let titlebarActionWidth: CGFloat = 48
-    static let fileOpacity: Double = 0
-    /// 输入框与次级按钮保留主题底色。
-    static let controlOpacity: Double = 0.45
 
     static func paneFrames(of node: PaneNode, in bounds: CGRect) -> [UUID: CGRect] {
         // 布局树为分隔器预留 1 pt。两侧共用同一条对齐像素的中线，拖动时也不会透出细缝。

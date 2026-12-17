@@ -91,6 +91,7 @@ private struct FilePairGrid: View {
                     cutoutID: "files.splitFocusCutout",
                     lightID: "files.splitFocusLight"
                 )
+                .zIndex(0.5)
                 ForEach(workspace.groupIDs, id: \.self) { id in
                     if let frame = frames[id] {
                         FileEndpointWithPreview(workspace: workspace, groupID: id, model: model, window: window,
