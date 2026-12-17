@@ -12,6 +12,7 @@ private final class MenuTarget: NSObject, NSMenuItemValidation {
 struct FamilyMenuTests {
     @MainActor static func main() {
         _ = NSApplication.shared
+        FamilyMenuTests.checkContextMenuPlacement()
         let target = MenuTarget()
         let source = NSMenu()
         let applicationIcon = NSWorkspace.shared.icon(forFile: "/System/Library/CoreServices/Finder.app")
@@ -42,8 +43,24 @@ struct FamilyMenuTests {
         expect(nested.items[0].state == .on && nested.items[1].isSeparatorItem, "Selection and separators remain native")
         nested.items[2].submenu!.performActionForItem(at: 0)
         expect(fired, "Submenu closures remain alive and callable")
-        print("PASS: native menu validation, disabled actions, shortcuts, selection, separators, targets and submenus")
+        print("PASS: native menu placement, validation, disabled actions, shortcuts, selection, separators, targets and submenus")
     }
+
+    @MainActor private static func checkContextMenuPlacement() {
+        let frame = NSRect(x: -1440, y: -200, width: 1440, height: 900)
+        let click = NSPoint(x: -1200, y: 60)
+        let short = FamilyMenuPresenter.contextMenuOrigin(at: click, menuHeight: 180, visibleFrame: frame)
+        expect(short == click, "A short menu stays at the click when it fits below")
+
+        let tall = FamilyMenuPresenter.contextMenuOrigin(at: click, menuHeight: 680, visibleFrame: frame)
+        expect(tall.x == click.x && tall.y <= frame.maxY && tall.y - 680 >= frame.minY,
+               "A tall menu fits on the clicked display even when neither side of the click has enough room")
+        let full = FamilyMenuPresenter.contextMenuOrigin(at: click, menuHeight: frame.height, visibleFrame: frame)
+        expect(full.y == frame.maxY, "Margins give way when the menu needs the entire visible height")
+        let oversized = FamilyMenuPresenter.contextMenuOrigin(at: click, menuHeight: frame.height + 100, visibleFrame: frame)
+        expect(oversized.y == frame.maxY, "An oversized menu starts at the top of the visible screen")
+    }
+
     static func expect(_ condition: @autoclosure () -> Bool, _ message: String) {
         guard condition() else { fatalError(message) }
     }

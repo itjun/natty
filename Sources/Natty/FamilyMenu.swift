@@ -71,7 +71,13 @@ final class FamilyMenuPresenter {
     func show(_ menu: NSMenu, with event: NSEvent, for view: NSView) {
         prepareKeyEquivalent(in: menu)
         activeMenu = menu
-        NSMenu.popUpContextMenu(menu, with: event, for: view)
+        let point = event.window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
+        let origin = Self.contextMenuOrigin(for: menu, at: point, owner: view.window)
+        if origin == point {
+            NSMenu.popUpContextMenu(menu, with: event, for: view)
+        } else {
+            menu.popUp(positioning: nil, at: origin, in: nil)
+        }
         activeMenu = nil
     }
 
@@ -99,8 +105,24 @@ final class FamilyMenuPresenter {
         let menu = Self.menu(items)
         prepareKeyEquivalent(in: menu)
         activeMenu = menu
-        menu.popUp(positioning: nil, at: point, in: nil)
+        let origin = Self.contextMenuOrigin(for: menu, at: point, owner: owner)
+        menu.popUp(positioning: nil, at: origin, in: nil)
         activeMenu = nil
+    }
+
+    private static func contextMenuOrigin(for menu: NSMenu, at point: NSPoint, owner: NSWindow?) -> NSPoint {
+        // 窗口跨屏时，鼠标可能不在窗口占比最大的屏幕上。
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(point) }) ?? owner?.screen else {
+            return point
+        }
+        return Self.contextMenuOrigin(at: point, menuHeight: menu.size.height, visibleFrame: screen.visibleFrame)
+    }
+
+    static func contextMenuOrigin(at point: NSPoint, menuHeight: CGFloat, visibleFrame: NSRect) -> NSPoint {
+        // AppKit 屏幕坐标向上递增。菜单从左上角向下展开，给上下边缘留出间距。
+        let margin = min(8, max(0, (visibleFrame.height - menuHeight) / 2))
+        let top = min(visibleFrame.maxY - margin, max(point.y, visibleFrame.minY + menuHeight + margin))
+        return NSPoint(x: point.x, y: top)
     }
 
     /// macOS 27 起 AppKit 会隐藏菜单图标；preferredImageVisibility 声明只在最新 SDK 里。
