@@ -32,11 +32,11 @@ struct QuickCommandEditor: View {
     private let collection: QuickCommandCollection
     private let isNew: Bool
     private let isWorkspaceCard: Bool
+    @Environment(\.commandLibraryGradientFill) private var gradientFill
     let onDirtyChange: (Bool) -> Void
     let onSaved: (QuickCommand) -> Void
     let onClose: () -> Void
     @Environment(\.windowChrome) private var chrome
-    @Environment(\.isShellTransparent) private var isShellTransparent
 
     init(item: QuickCommand, isWorkspaceCard: Bool = false,
          onDirtyChange: @escaping (Bool) -> Void = { _ in },
@@ -140,12 +140,19 @@ struct QuickCommandEditor: View {
     private func commandField(_ text: Binding<String>, value: String, editable: Bool) -> some View {
         let visibleLines = min(value.split(separator: "\n", maxSplits: 7, omittingEmptySubsequences: false).count, 7)
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.control)
-        let background = editable ? chrome.background : QuickCommandCodePalette(chrome: chrome).background
+        let background: Color
+        if let gradientFill {
+            background = editable && commandFocused ? chrome.accent.opacity(0.14) : gradientFill
+        } else if editable {
+            background = commandFocused ? chrome.sidebarBackground : chrome.elevated
+        } else {
+            background = QuickCommandCodePalette(chrome: chrome).background
+        }
         return CommandLiteralEditor(text: text, textColor: NSColor(chrome.text), backgroundColor: .clear,
                                     identifier: editable ? "quickCommand.script" : "quickCommand.originalScript",
                                     isReadOnly: !editable, onFocusChange: editable ? { commandFocused = $0 } : nil)
             .frame(height: max(Theme.Control.height, CGFloat(visibleLines) * 18 + 12))
-            .background(editable && commandFocused ? chrome.sidebarBackground : background, in: shape)
+            .background(background, in: shape)
             .clipShape(shape)
     }
 
@@ -165,7 +172,7 @@ struct QuickCommandEditor: View {
                 }
                 .padding(.horizontal, Theme.Space.s)
                 .frame(height: Theme.Control.height)
-                .background(chrome.elevated.opacity(isShellTransparent ? ShellLayout.controlOpacity : 1),
+                .background(gradientFill ?? chrome.elevated,
                             in: RoundedRectangle(cornerRadius: Theme.Radius.control))
                 .contentShape(Rectangle())
             }

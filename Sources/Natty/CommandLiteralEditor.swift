@@ -178,6 +178,23 @@ private final class CommandLiteralFieldCell: NSTextFieldCell {
 
 }
 
+private extension NSTextField {
+    func applyInputColors(text: NSColor, background: NSColor) {
+        // 圆角边框会自行绘制底色，透明模式由外层统一绘制输入框。
+        let isOpaqueField = background.alphaComponent > 0
+        if isBezeled != isOpaqueField { isBezeled = isOpaqueField }
+        textColor = text
+        backgroundColor = background
+        drawsBackground = isOpaqueField
+        if let editor = currentEditor() as? NSTextView {
+            editor.textColor = text
+            editor.insertionPointColor = text
+            editor.backgroundColor = background
+            editor.drawsBackground = isOpaqueField
+        }
+    }
+}
+
 struct CommandLiteralField: NSViewRepresentable {
     @Binding var text: String
     @Environment(\.isEnabled) private var isEnabled
@@ -203,16 +220,8 @@ struct CommandLiteralField: NSViewRepresentable {
         field.isEnabled = isEnabled
         field.updateFromModel(text)
         field.placeholderString = placeholder
-        field.textColor = textColor
-        field.backgroundColor = backgroundColor
-        field.drawsBackground = backgroundColor.alphaComponent > 0
+        field.applyInputColors(text: textColor, background: backgroundColor)
         field.font = font
-        if let editor = field.currentEditor() as? NSTextView {
-            editor.textColor = textColor
-            editor.insertionPointColor = textColor
-            editor.backgroundColor = backgroundColor
-            editor.drawsBackground = backgroundColor.alphaComponent > 0
-        }
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: CommandLiteralTextField, context: Context) -> CGSize? {
@@ -253,8 +262,7 @@ struct NativeSearchField: NSViewRepresentable {
         if field.stringValue != text { field.stringValue = text }
         field.placeholderString = placeholder
         field.isEnabled = isEnabled
-        field.textColor = textColor
-        field.backgroundColor = backgroundColor
+        field.applyInputColors(text: textColor, background: backgroundColor)
     }
     final class Coordinator: NSObject, NSSearchFieldDelegate {
         var text: Binding<String>

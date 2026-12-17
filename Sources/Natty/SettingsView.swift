@@ -53,6 +53,7 @@ enum SettingsLayout {
 
 private enum SettingsPage: String, CaseIterable, Identifiable {
     case appearance
+    case gradient
     case font
     case terminal
     case shortcuts
@@ -64,6 +65,7 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
     var title: LocalizedStringKey {
         switch self {
         case .appearance: "Appearance"
+        case .gradient: "Gradient"
         case .font: "Font"
         case .terminal: "Terminal"
         case .shortcuts: "Hotkeys"
@@ -121,6 +123,7 @@ struct SettingsView: View {
     @FocusState private var focusedPage: SettingsPage?
     @AppStorage(SettingsLayout.sidebarWidthKey) private var savedSidebarWidth: Double = SidebarLayout.defaultWidth
     @AppStorage(TerminalAppearance.storageKey) private var appearanceRaw = TerminalAppearance.system.rawValue
+    @AppStorage(WorkspaceGradient.storageKey) private var gradientStyle = WorkspaceGradient.defaultStyle
     @AppStorage(TerminalFontSettings.familyKey) private var fontFamily = TerminalDefaults.defaultFontFamily
     @AppStorage(TerminalFontSettings.sizeKey) private var fontSize = TerminalDefaults.defaultFontSize
 
@@ -149,6 +152,7 @@ struct SettingsView: View {
     }
 
     var body: some View {
+        let isGradientVisible = gradientStyle != .solid
         NativeSidebarSplit(
             isDividerHidden: true,
             dividerWidth: 0,
@@ -164,7 +168,7 @@ struct SettingsView: View {
                     .frame(height: isShellTransparent ? ShellLayout.compactTitlebarHeight : Theme.PaneStyle.titlebarHeight)
                 settingsNavigation
             }
-                .background(TerminalCardFill(color: sidebarChrome.sidebarBackground))
+                .background(TerminalCardFill(color: isGradientVisible ? .clear : sidebarChrome.sidebarBackground))
                 .clipped()
                 .ignoresSafeArea(edges: .top)
                 .environment(\.windowChrome, sidebarChrome)
@@ -185,6 +189,11 @@ struct SettingsView: View {
                             restoreAppearancePageDefaults()
                         }
                         .accessibilityIdentifier("themes.reset")
+                    } else if selectedPage == .gradient {
+                        RestorePageDefaultsButton {
+                            gradientStyle = WorkspaceGradient.defaultStyle
+                        }
+                        .accessibilityIdentifier("gradients.reset")
                     }
                 }
                 .padding(.leading, pageContentBounds[selectedPage]?.minX ?? Theme.Space.xl)
@@ -195,7 +204,7 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .coordinateSpace(name: "settings.detail")
-            .background(TerminalCardFill(color: chrome.readingBackground))
+            .background(TerminalCardFill(color: isGradientVisible ? .clear : chrome.readingBackground))
             .clipped()
             .ignoresSafeArea(edges: .top)
             // 原生分栏各有独立的 hosting root，材质和配色须传给所有设置卡片。
@@ -206,7 +215,7 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
-            WorkspaceBackdrop(chrome: chrome)
+            WorkspaceBackdrop(chrome: chrome, style: gradientStyle)
         }
         .background(ScrollBarAccessibilitySuppressor())
 
@@ -267,10 +276,10 @@ struct SettingsView: View {
         ZStack(alignment: .topLeading) {
             ForEach(SettingsPage.allCases) { page in
                 Group {
-                    if page == .appearance {
+                    if page == .appearance || page == .gradient {
                         settingsPage(page)
                             .accessibilityElement(children: .contain)
-                            .accessibilityIdentifier("settings.content.appearance")
+                            .accessibilityIdentifier("settings.content.\(page.rawValue)")
                     } else {
                         ScrollViewReader { proxy in
                             ScrollView(showsIndicators: false) {
@@ -311,6 +320,10 @@ struct SettingsView: View {
             switch page {
             case .appearance:
                 appearancePage
+            case .gradient:
+                if selectedPage == .gradient {
+                    TerminalGradientSettingsPage(style: $gradientStyle)
+                }
             case .font:
                 fontPage
             case .terminal:
@@ -332,7 +345,7 @@ struct SettingsView: View {
                 .padding(.horizontal, Theme.Space.xl)
                 .padding(.top, Theme.Space.xl)
 
-            TerminalThemeSettingsPage()
+            TerminalThemeSettingsPage(gradientStyle: gradientStyle)
         }
     }
 

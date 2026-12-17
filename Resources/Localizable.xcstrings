@@ -962,6 +962,23 @@
         "zh-Hans" : { "stringUnit" : { "state" : "translated", "value" : "外观" } }
       }
     },
+    "Gradient" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Gradient"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "渐变"}}}},
+    "Upper Left Glow" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Upper Left Glow"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "左上柔光"}}}},
+    "Opposite Corners" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Opposite Corners"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "对角双色"}}}},
+    "Diagonal Light" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Diagonal Light"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "斜向光带"}}}},
+    "Top Canopy" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Top Canopy"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "顶部天幕"}}}},
+    "Bottom Arcs" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Bottom Arcs"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "底部双弧"}}}},
+    "Right Curtain" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Right Curtain"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "右侧光帘"}}}},
+    "Top Mist" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Top Mist"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "顶栏微晕"}}}},
+    "Bottom Ground" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Bottom Ground"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "底边沉雾"}}}},
+    "Sidebar Diffusion" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Sidebar Diffusion"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "侧栏沁光"}}}},
+    "Upper Right Wash" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Upper Right Wash"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "右上柔光"}}}},
+    "Warm Whisper" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Warm Whisper"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "柔暖微曦"}}}},
+    "Airy Diagonal Mist" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Airy Diagonal Mist"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "青岚斜韵"}}}},
+    "Twin Horizon Veil" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Twin Horizon Veil"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "上下轻幕"}}}},
+    "Corner Canopy" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Corner Canopy"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "顶角流弧"}}}},
+    "Gentle Dome" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Gentle Dome"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "浅穹微光"}}}},
+    "Solid Color" : {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Solid Color"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "纯色"}}}},
     "Appearance Mode" : {
       "extractionState" : "manual",
       "localizations" : {

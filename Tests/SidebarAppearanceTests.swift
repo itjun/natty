@@ -51,7 +51,13 @@ import SwiftUI
                         && split.splitView.dividerThickness == 0,
                         "navigation hides its separator while preserving the resize geometry: section=\(section), width=\(split.splitView.dividerThickness), alpha=\(split.splitView.dividerColor.alphaComponent)")
                     let chrome = WindowChrome.workspace(isDark: isDark)
-                    SidebarAppearanceTests.checkSidebarSeam(in: host.view, split: split.splitView, chrome: chrome)
+                    let styles: [WorkspaceGradient] = section == .terminals && preset == .system
+                        ? WorkspaceGradient.allCases : [.solid, .diagonal, .sidebarDiffusion]
+                    for style in styles {
+                        defaults.set(style.rawValue, forKey: WorkspaceGradient.storageKey)
+                        for _ in 0..<5 { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+                        SidebarAppearanceTests.checkSidebarSeam(in: host.view, split: split.splitView, chrome: chrome, style: style)
+                    }
                     let edge = split.splitView.arrangedSubviews[0].frame.maxX
                     let drawn = NSRect(x: edge, y: 0, width: 0, height: split.splitView.bounds.height)
                     let handle = split.splitView(split.splitView, effectiveRect: drawn, forDrawnRect: drawn, ofDividerAt: 0)
@@ -192,7 +198,7 @@ import SwiftUI
         return bitmap.colorAt(x: px, y: py)!.usingColorSpace(.sRGB)!
     }
 
-    @MainActor static func checkSidebarSeam(in root: NSView, split: NSSplitView, chrome: WindowChrome) {
+    @MainActor static func checkSidebarSeam(in root: NSView, split: NSSplitView, chrome: WindowChrome, style: WorkspaceGradient) {
         let sidebar = split.arrangedSubviews[0]
         let edge = sidebar.convert(sidebar.bounds, to: root).maxX
         let bitmap = root.bitmapImageRepForCachingDisplay(in: root.bounds)!
@@ -200,15 +206,37 @@ import SwiftUI
         let x = Int(((edge - root.bounds.minX) * CGFloat(bitmap.pixelsWide) / root.bounds.width).rounded())
         let left = NSColor(chrome.sidebarBackground).usingColorSpace(bitmap.colorSpace)!
         let right = NSColor(chrome.background).usingColorSpace(bitmap.colorSpace)!
+        // 以整窗渐变为参照，两侧都要与对应位置的颜色一致。
+        let gradient: NSBitmapImageRep?
+        if style == .solid {
+            gradient = nil
+        } else {
+            let palette = TerminalThemePreferences.selected(isDark: chrome.isDark).palette
+            let reference = WorkspaceGradientLayer(colors: palette, style: style)
+                .frame(width: root.bounds.width, height: root.bounds.height)
+                .background(chrome.background)
+            // 直接按窗口截图的倍率和色彩空间合成，避免对 colorAt 的通用 RGB 二次转换。
+            let sample = root.bitmapImageRepForCachingDisplay(in: root.bounds)!
+            let context = NSGraphicsContext(bitmapImageRep: sample)!.cgContext
+            let scale = CGFloat(bitmap.pixelsWide) / root.bounds.width
+            context.scaleBy(x: sample.size.width / root.bounds.width, y: sample.size.height / root.bounds.height)
+            ImageRenderer(content: reference).render(rasterizationScale: scale) { _, draw in draw(context) }
+            gradient = sample
+        }
         for y in [2, bitmap.pixelsHigh / 4, bitmap.pixelsHigh * 3 / 4, bitmap.pixelsHigh - 3] {
             for dx in -3...2 {
-                let expected = dx < 0 ? left : right
+                let expected: NSColor
+                if let gradient {
+                    expected = gradient.colorAt(x: x + dx, y: y)!
+                } else {
+                    expected = dx < 0 ? left : right
+                }
                 let pixel = bitmap.colorAt(x: x + dx, y: y)!
                 SidebarAppearanceTests.expect(pixel.alphaComponent == 1
                     && abs(pixel.redComponent - expected.redComponent) < 0.006
                     && abs(pixel.greenComponent - expected.greenComponent) < 0.006
                     && abs(pixel.blueComponent - expected.blueComponent) < 0.006,
-                    "纯色交界两侧无竖线、阴影或漏底，dx=\(dx), y=\(y), actual=\(pixel), expected=\(expected)")
+                    "\(style) 交界两侧无竖线、阴影或漏底，dx=\(dx), y=\(y), actual=\(pixel), expected=\(expected)")
             }
         }
     }

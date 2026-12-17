@@ -1593,9 +1593,16 @@ private struct FilesWorkspaceRoutingTests {
             local.selection == [localPath] && local.preview?.decoded?.text == localSource
         }
         try await settleDrawer()
-        guard descendants(window.contentView!).contains(where: { ($0 as? PreviewTextView)?.string == localSource }) else {
+        guard let localCodeView = descendants(window.contentView!).compactMap({ $0 as? PreviewTextView })
+            .first(where: { $0.string == localSource }) else {
             throw TestFailure(description: "File drawer must mount the native code surface")
         }
+        try require(!localCodeView.drawsBackground && localCodeView.enclosingScrollView?.drawsBackground == false,
+                    "预览正文和滚动留白应透出工作区背景")
+        let chrome = WindowChrome.workspace(isDark: AppearanceDriver.shared.isDark)
+        let foreground = localCodeView.textStorage?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor
+        try require(foreground == NSColor(chrome.text) && localCodeView.style.gutter == NSColor(chrome.secondary),
+                    "预览正文和行号应使用当前主题配色")
         guard let left = find("files.preview.\(local.id)") else { throw TestFailure(description: "Local file opens its own preview card") }
         // macOS 27 起系统给预览卡片额外约 8pt 垂直内边距，只约束量级。
         try require(abs(frame(left).height - (pageFrame.height - ShellLayout.paneVerticalInset * 2)) < 16,

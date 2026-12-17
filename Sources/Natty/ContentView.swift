@@ -7,6 +7,7 @@ struct RootView: View {
     @ObservedObject var window: WindowState
     @ObservedObject private var appearanceDriver = AppearanceDriver.shared
     @ObservedObject private var themePreferences = TerminalThemePreferences.shared
+    @AppStorage(WorkspaceGradient.storageKey) private var gradientStyle = WorkspaceGradient.defaultStyle
     @AppStorage(AppShortcuts.revisionKey) private var shortcutsRevision = 0
     @AppStorage(TerminalAppearance.storageKey) private var appearanceRaw = TerminalAppearance.system.rawValue
     @AppStorage(SidebarLayout.widthKey) private var sidebarWidth: Double = SidebarLayout.defaultWidth
@@ -43,6 +44,7 @@ struct RootView: View {
     var body: some View {
         let _ = shortcutsRevision
         let _ = themePreferences.revision
+        let isGradientVisible = gradientStyle != .solid
         GeometryReader { geometry in
             let collapsed = sidebarIsCollapsed(totalWidth: geometry.size.width)
             let shownSidebarWidth = sidebarDisplayWidth(totalWidth: geometry.size.width)
@@ -67,7 +69,7 @@ struct RootView: View {
                         sidebar
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .background(sidebarChrome.sidebarBackground)
+                    .background(isGradientVisible ? Color.clear : sidebarChrome.sidebarBackground)
                     .clipped()
                     .scrollIndicators(.never)
                     .environment(\.windowChrome, sidebarChrome)
@@ -77,7 +79,7 @@ struct RootView: View {
 
                 } detail: {
                     workspaceWithTools
-                        .background(chrome.readingBackground)
+                        .background(isGradientVisible ? Color.clear : chrome.readingBackground)
                         .environment(\.workspaceTitlebarLeadingInset, collapsed ? 132 : 0)
                         .ignoresSafeArea(edges: .top)
                         .scrollIndicators(.never)
@@ -101,7 +103,7 @@ struct RootView: View {
         .ignoresSafeArea(edges: .top)
         .frame(minWidth: MainWindowFrame.minimumSize.width, minHeight: MainWindowFrame.minimumSize.height)
         .background {
-            WorkspaceBackdrop(chrome: chrome)
+            WorkspaceBackdrop(chrome: chrome, style: gradientStyle)
         }
         .background(ScrollBarAccessibilitySuppressor())
         .onChange(of: appearanceRaw) { _, _ in

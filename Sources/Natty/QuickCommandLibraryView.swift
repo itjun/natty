@@ -1,9 +1,15 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    /// 仅命令库工作区使用半透明衬色，让各控件透出同一层整窗渐变。
+    @Entry var commandLibraryGradientFill: Color? = nil
+}
+
 struct QuickCommandLibraryView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var window: WindowState
     @ObservedObject private var store = QuickCommandStore.shared
+    @AppStorage(WorkspaceGradient.storageKey) private var gradientStyle = WorkspaceGradient.defaultStyle
     var isWorkspace = false
     let onClose: () -> Void
     @State private var query = ""
@@ -58,6 +64,7 @@ struct QuickCommandLibraryView: View {
                 detailContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .foregroundStyle(chrome.text)
+                    .environment(\.commandLibraryGradientFill, gradientStyle == .solid ? nil : chrome.text.opacity(chrome.isDark ? 0.06 : 0.045))
             } else {
                 CommandDialog(title: "Manage Command Library", close: onClose) {
                     libraryContent

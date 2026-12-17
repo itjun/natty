@@ -148,6 +148,7 @@
 		ED6C23A54D3235BC930FDBB8 /* FilesWorkspaceView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE8E8925F35FD0A058B22B0B /* FilesWorkspaceView.swift */; };
 		EF05551B06841E3891B2AD4F /* ShellIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2470E16F11683602F13B08A1 /* ShellIntegration.swift */; };
 		EFEE3D6D88CEEA4027689E0D /* PaneContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0E59278767E10FA5F8132B94 /* PaneContent.swift */; };
+		F1BBDC3397DDEDF8D99F0644 /* WorkspaceGradient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96996496229B08395448F82B /* WorkspaceGradient.swift */; };
 		F21CD82532F8C5134139552C /* TerminalConnectionNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CAF997C97DC4E19DB8D6295 /* TerminalConnectionNotice.swift */; };
 		F22437C7E16DC862FAF95043 /* GhosttyTerminal in Frameworks */ = {isa = PBXBuildFile; productRef = 9B03F52D9492312DC24E1880 /* GhosttyTerminal */; };
 		F6C0D341ACD54B521A85AB2C /* FileIcons-NOTICE.txt in Resources */ = {isa = PBXBuildFile; fileRef = B5C7319F06010D229C09D7C3 /* FileIcons-NOTICE.txt */; };
@@ -254,6 +255,7 @@
 		9371A538294D02A3BBEB25A1 /* QuickCommandLibraryView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickCommandLibraryView.swift; sourceTree = "<group>"; };
 		95C36458DC670DCA8E48BBB2 /* FileWorkspaceState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileWorkspaceState.swift; sourceTree = "<group>"; };
 		95F36311F7F468E8A0D7C206 /* ExternalOpen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExternalOpen.swift; sourceTree = "<group>"; };
+		96996496229B08395448F82B /* WorkspaceGradient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceGradient.swift; sourceTree = "<group>"; };
 		97676118ACDC1F1009F06F5B /* QuickCommandDialogs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickCommandDialogs.swift; sourceTree = "<group>"; };
 		99C819F3D7638C01B4978339 /* ghostty-source.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "ghostty-source.png"; sourceTree = "<group>"; };
 		A0FAD9CECBE185FA218D8D88 /* Debug.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Debug.entitlements; sourceTree = "<group>"; };
@@ -484,6 +486,7 @@
 				F59E223C84D21657E067C888 /* WorkspaceActions.swift */,
 				005FE3013292CE08BDA3D7D6 /* WorkspaceBoard.swift */,
 				16980F84CDA5E7022724A53E /* WorkspaceExternalOpen.swift */,
+				96996496229B08395448F82B /* WorkspaceGradient.swift */,
 				8C254D419D3C23690E0AB80D /* WorkspacePresentation.swift */,
 				30AD25CE94E6CCDBCB9A7303 /* WorkspaceToolbar.swift */,
 				53756ADFE78262B9401B9D3D /* Files */,
@@ -825,6 +828,7 @@
 				4655DD9CC70A891AC0887A26 /* WorkspaceActions.swift in Sources */,
 				E30D7D476EDB922D0438CD2E /* WorkspaceBoard.swift in Sources */,
 				4A2C1431E3EA9A4898449290 /* WorkspaceExternalOpen.swift in Sources */,
+				F1BBDC3397DDEDF8D99F0644 /* WorkspaceGradient.swift in Sources */,
 				042A070C3664249A072B2607 /* WorkspacePresentation.swift in Sources */,
 				443EFB458604FF8523F68ECD /* WorkspaceToolbar.swift in Sources */,
 			);

@@ -2,11 +2,11 @@ import SwiftUI
 
 /// 所有终端共用浅深色主题；缩略图不创建 Ghostty surface。
 struct TerminalThemeSettingsPage: View {
+    let gradientStyle: WorkspaceGradient
     @Environment(\.windowChrome) private var chrome
     @ObservedObject private var preferences = TerminalThemePreferences.shared
     @ObservedObject private var appearance = AppearanceDriver.shared
     @State private var search = ""
-    @FocusState private var focusedTheme: String?
 
     private var themes: [TerminalThemeDescriptor] {
         TerminalThemeCatalog.shared.filtered(search: search, isDark: appearance.interfaceIsDark)
@@ -35,53 +35,26 @@ struct TerminalThemeSettingsPage: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityIdentifier("themes.error")
                 }
-                ScrollViewReader { proxy in
-                    ScrollView(showsIndicators: false) {
-                        if themes.isEmpty {
-                            VStack(spacing: Theme.Space.m) {
-                                Text("No matching themes")
-                                    .foregroundStyle(chrome.secondary)
-                                Button("Clear Search") { search = "" }
-                                    .buttonStyle(FamilyButtonStyle())
-                            }
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, Theme.Space.xl * 2)
-                        } else {
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(maximum: SettingsLayout.themeMaximumWidth),
-                                                                        spacing: SettingsLayout.themeGridSpacing), count: count),
-                                      alignment: .leading, spacing: Theme.Space.xl) {
-                                ForEach(themes) { theme in
-                                    themeCard(theme)
-                                        .id(theme.id)
-                                }
-                            }
-                            .padding(SettingsLayout.themeGridFocusInset)
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                if themes.isEmpty {
+                    VStack(spacing: Theme.Space.m) {
+                        Text("No matching themes")
+                            .foregroundStyle(chrome.secondary)
+                        Button("Clear Search") { search = "" }
+                            .buttonStyle(FamilyButtonStyle())
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, Theme.Space.xl * 2)
+                } else {
+                    let selected = TerminalThemePreferences.selected(isDark: appearance.interfaceIsDark)
+                    TerminalPreviewGrid(items: themes, columns: count) { theme, isFocused in
+                        TerminalPreviewCard(title: theme.displayName, colors: theme.palette, gradientStyle: gradientStyle,
+                                            isSelected: selected.id == theme.id, isFocused: isFocused) {
+                            preferences.select(theme.id)
                         }
+                        .accessibilityIdentifier("themes.card.\(theme.id)")
                     }
-                    .scrollIndicators(.never)
-                    .onMoveCommand { direction in
-                        guard let current = focusedTheme, let index = themes.firstIndex(where: { $0.id == current }) else { return }
-                        let offset: Int
-                        switch direction {
-                        case .left: offset = -1
-                        case .right: offset = 1
-                        case .up: offset = -count
-                        case .down: offset = count
-                        default: return
-                        }
-                        let next = min(max(index + offset, 0), themes.count - 1)
-                        focusedTheme = themes[next].id
-                        proxy.scrollTo(themes[next].id)
-                    }
-                    .onChange(of: search) { _, _ in
-                        focusedTheme = nil
-                        if let first = themes.first { proxy.scrollTo(first.id, anchor: .top) }
-                    }
-                    .onChange(of: appearance.interfaceIsDark) { _, _ in
-                        focusedTheme = nil
-                        if let first = themes.first { proxy.scrollTo(first.id, anchor: .top) }
-                    }
+                    .id(search)
+                    .id(appearance.interfaceIsDark)
                 }
             }
             .padding(Theme.Space.xl)
@@ -110,25 +83,101 @@ struct TerminalThemeSettingsPage: View {
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("themes.summary.\(isDark ? "dark" : "light")")
     }
+}
 
-    private func themeCard(_ theme: TerminalThemeDescriptor) -> some View {
-        let selected = TerminalThemePreferences.selected(isDark: appearance.interfaceIsDark).id == theme.id
-        let colors = theme.palette
-        return Button {
-            preferences.select(theme.id)
-        } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                TerminalThemePreview(colors: colors)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: SettingsLayout.cardRadius)
-                            .strokeBorder(focusedTheme == theme.id ? chrome.lineStrong : .clear, lineWidth: 1)
-                            .padding(-SettingsLayout.themeGridFocusInset).allowsHitTesting(false)
-                    }
+/// 同一主题下并排比较风格，沿用主题选择的键盘操作和选中标记。
+struct TerminalGradientSettingsPage: View {
+    @Binding var style: WorkspaceGradient
+    @ObservedObject private var appearance = AppearanceDriver.shared
+    @Environment(\.windowChrome) private var chrome
+
+    var body: some View {
+        let theme = TerminalThemePreferences.selected(isDark: appearance.interfaceIsDark)
+        GeometryReader { geometry in
+            let count = SettingsLayout.themeColumnCount(width: geometry.size.width)
+            VStack(alignment: .leading, spacing: Theme.Space.l) {
                 HStack(spacing: Theme.Space.s) {
+                    Text("Theme").foregroundStyle(chrome.secondary)
                     Text(verbatim: theme.displayName)
+                        .font(Theme.Font.sectionTitle)
+                        .foregroundStyle(chrome.text)
+                        .lineLimit(1)
+                        .help(theme.displayName)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("gradients.theme")
+                TerminalPreviewGrid(items: WorkspaceGradient.allCases, columns: count) { candidate, isFocused in
+                    TerminalPreviewCard(title: candidate.title, colors: theme.palette, gradientStyle: candidate,
+                                        isSelected: style == candidate, isFocused: isFocused,
+                                        isGradientPreview: true) {
+                        style = candidate
+                    }
+                    .accessibilityIdentifier("gradients.card.\(candidate.id)")
+                }
+            }
+            .padding(Theme.Space.xl)
+        }
+    }
+}
+
+private struct TerminalPreviewGrid<Item: Identifiable, Card: View>: View {
+    let items: [Item]
+    let columns: Int
+    @ViewBuilder let card: (Item, Bool) -> Card
+    @FocusState private var focusedID: Item.ID?
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView(showsIndicators: false) {
+                let column = GridItem(.flexible(maximum: SettingsLayout.themeMaximumWidth), spacing: SettingsLayout.themeGridSpacing)
+                LazyVGrid(columns: Array(repeating: column, count: columns), alignment: .leading, spacing: Theme.Space.xl) {
+                    ForEach(items) { item in
+                        card(item, focusedID == item.id)
+                            .focused($focusedID, equals: item.id)
+                            .id(item.id)
+                    }
+                }
+                .padding(SettingsLayout.themeGridFocusInset)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollIndicators(.never)
+            .onMoveCommand { direction in
+                guard let current = focusedID, let index = items.firstIndex(where: { $0.id == current }) else { return }
+                let offset: Int
+                switch direction {
+                case .left: offset = -1
+                case .right: offset = 1
+                case .up: offset = -columns
+                case .down: offset = columns
+                default: return
+                }
+                let next = min(max(index + offset, 0), items.count - 1)
+                focusedID = items[next].id
+                proxy.scrollTo(items[next].id)
+            }
+        }
+    }
+}
+
+private struct TerminalPreviewCard: View {
+    let title: String
+    let colors: TerminalThemeColors
+    let gradientStyle: WorkspaceGradient
+    let isSelected: Bool
+    let isFocused: Bool
+    var isGradientPreview = false
+    let action: () -> Void
+    @Environment(\.windowChrome) private var chrome
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                TerminalThemePreview(colors: colors, gradientStyle: gradientStyle, isGradientPreview: isGradientPreview)
+                HStack(spacing: Theme.Space.s) {
+                    Text(verbatim: title)
                         .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1).truncationMode(.tail)
-                    if selected {
+                    if isSelected {
                         Label("In Use", systemImage: "checkmark")
                             .font(Theme.Font.rowMeta)
                             .foregroundStyle(chrome.accent)
@@ -137,45 +186,64 @@ struct TerminalThemeSettingsPage: View {
                 }
                 .foregroundStyle(chrome.text)
                 .frame(height: 20, alignment: .leading)
+                .background(isFocused ? chrome.hoverFill : Color.clear,
+                            in: RoundedRectangle(cornerRadius: Theme.Radius.tag))
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(FamilyPlainButtonStyle())
         .focusable()
         .focusEffectDisabled()
-        .focused($focusedTheme, equals: theme.id)
         .onKeyPress(keys: [.space, .return]) { _ in
-            preferences.select(theme.id)
+            action()
             return .handled
         }
-        .help(theme.displayName)
-        .accessibilityLabel(Text(verbatim: theme.displayName))
-        .accessibilityValue(selected ? Text("In Use") : Text(verbatim: ""))
-        .accessibilityAddTraits(selected ? .isSelected : [])
-        .accessibilityIdentifier("themes.card.\(theme.id)")
+        .help(title)
+        .accessibilityLabel(Text(verbatim: title))
+        .accessibilityValue(isSelected ? Text("In Use") : Text(verbatim: ""))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
 struct TerminalThemePreview: View {
+    static let sidebarWidth: CGFloat = 38
     private static let sampleFontSize = CGFloat(TerminalDefaults.defaultFontSize)
     let colors: TerminalThemeColors
+    let gradientStyle: WorkspaceGradient
+    var isGradientPreview = false
 
     private func color(_ hex: String) -> Color { RGBColor(ghosttyHex: hex)!.color }
     private func ansi(_ index: Int) -> Color { color(colors.ansi[index]) }
 
     var body: some View {
-        sample
-            .padding(.vertical, Theme.Space.s)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(color(colors.background))
-            .clipShape(RoundedRectangle(cornerRadius: SettingsLayout.cardRadius))
-            .overlay {
-                RoundedRectangle(cornerRadius: SettingsLayout.cardRadius)
-                    .strokeBorder((colors.isDark ? Color.white : Color.black).opacity(colors.isDark ? 0.08 : 0.12),
-                                  lineWidth: 1)
+        let chrome = colors.workspaceChrome
+        HStack(spacing: 0) {
+            VStack(spacing: 8) {
+                RoundedRectangle(cornerRadius: 3).fill(chrome.primarySelectionFill).frame(height: 12)
+                RoundedRectangle(cornerRadius: 3).fill(chrome.secondarySelectionFill).frame(height: 8)
+                if !isGradientPreview { Spacer(minLength: 0) }
             }
-            .aspectRatio(SettingsLayout.themePreviewAspectRatio, contentMode: .fit)
-            .accessibilityHidden(true)
+            .padding(.horizontal, 5)
+            .padding(.top, isGradientPreview ? 0 : Theme.Space.m)
+            .frame(width: TerminalThemePreview.sidebarWidth)
+            .frame(maxHeight: .infinity)
+            .background(gradientStyle == .solid ? chrome.sidebarBackground : Color.clear)
+            sample
+                .padding(.vertical, Theme.Space.s)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isGradientPreview ? .leading : .topLeading)
+        }
+        .background {
+            chrome.readingBackground
+            WorkspaceGradientLayer(colors: colors, style: gradientStyle)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: SettingsLayout.cardRadius))
+        .overlay {
+            if isGradientPreview {
+                RoundedRectangle(cornerRadius: SettingsLayout.cardRadius).strokeBorder(chrome.hairline, lineWidth: 1)
+            }
+        }
+        .aspectRatio(isGradientPreview ? 16.0 / 9 : SettingsLayout.themePreviewAspectRatio, contentMode: .fit)
+        .accessibilityHidden(true)
     }
 
     private var sample: some View {
@@ -184,11 +252,13 @@ struct TerminalThemePreview: View {
                 line(.ansi("~/project ", 4), .ansi("(main) ", 2), .text(" $ ls"))
                 line(.ansi("src/  ", 4), .text("README.md  "), .ansi("run.sh", 2))
             }
-            line(.ansi("12  ", 7), .ansi("def ", 5), .ansi("greet", 4), .selection("(name: str):"))
-            VStack(alignment: .leading, spacing: 0) {
-                line(.ansi("CPU", 6), .text("["), .ansi("|||||", 2), .text("    12.5%]"))
-                line(.ansi("  PID  CPU%  Command", 0), fill: ansi(2))
-                line(.ansi("  421   2.1  python", 0), fill: ansi(6))
+            if !isGradientPreview {
+                line(.ansi("12  ", 7), .ansi("def ", 5), .ansi("greet", 4), .selection("(name: str):"))
+                VStack(alignment: .leading, spacing: 0) {
+                    line(.ansi("CPU", 6), .text("["), .ansi("|||||", 2), .text("    12.5%]"))
+                    line(.ansi("  PID  CPU%  Command", 0), fill: ansi(2))
+                    line(.ansi("  421   2.1  python", 0), fill: ansi(6))
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -227,7 +297,7 @@ struct TerminalThemePreview: View {
             line.append(fragment)
         }
         return Text(text)
-            .padding(.horizontal, Theme.Space.m)
+            .padding(.horizontal, Theme.Space.s)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: Self.sampleFontSize + 4)
             .background(fill ?? Color.clear)

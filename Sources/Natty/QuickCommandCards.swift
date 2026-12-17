@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// 终端代码块配色；底色较主面板微压一阶，并对各语法角色保证至少 4.5:1 的可读对比度。
+/// 渐变模式按衬色叠在主题底色上的结果计算语法对比度，绘制时只铺衬色。
 struct QuickCommandCodePalette {
     let backgroundRGB: RGBColor
     let background: Color
@@ -13,14 +13,19 @@ struct QuickCommandCodePalette {
     let stringOrVariable: Color
     let comment: Color
 
-    init(chrome: WindowChrome) {
+    init(chrome: WindowChrome, gradientFill: Color? = nil) {
         func rgb(_ color: Color) -> RGBColor {
             let resolved = NSColor(color).usingColorSpace(.sRGB)!
             return RGBColor(red: resolved.redComponent, green: resolved.greenComponent, blue: resolved.blueComponent)
         }
         let pane = rgb(chrome.background)
-        let sink = chrome.isDark ? RGBColor(red: 0.04, green: 0.05, blue: 0.08) : RGBColor(red: 0.88, green: 0.90, blue: 0.95)
-        let surface = pane.mixed(with: sink, amount: chrome.isDark ? 0.36 : 0.34)
+        let surface: RGBColor
+        if let gradientFill {
+            surface = pane.mixed(with: rgb(gradientFill), amount: NSColor(gradientFill).alphaComponent)
+        } else {
+            let sink = chrome.isDark ? RGBColor(red: 0.04, green: 0.05, blue: 0.08) : RGBColor(red: 0.88, green: 0.90, blue: 0.95)
+            surface = pane.mixed(with: sink, amount: chrome.isDark ? 0.36 : 0.34)
+        }
         let target = surface.relativeLuminance > 0.179
             ? RGBColor(red: 0, green: 0, blue: 0) : RGBColor(red: 1, green: 1, blue: 1)
 
@@ -35,7 +40,7 @@ struct QuickCommandCodePalette {
         let stringRaw = RGBColor(ghosttyHex: chrome.isDark ? "FCD34D" : "B45309")!
 
         backgroundRGB = surface
-        background = surface.color
+        background = gradientFill ?? surface.color
         plain = readable(ink)
         command = readable(accent)
         operatorColor = readable(ink.mixed(with: surface, amount: 0.28))
@@ -165,10 +170,11 @@ struct QuickCommandDirectorySectionHeader: View {
 struct QuickCommandCodeBlock: View {
     let command: String
     @Environment(\.windowChrome) private var chrome
+    @Environment(\.commandLibraryGradientFill) private var gradientFill
     @State private var isCopied = false
 
     var body: some View {
-        let palette = QuickCommandCodePalette(chrome: chrome)
+        let palette = QuickCommandCodePalette(chrome: chrome, gradientFill: gradientFill)
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
         let minimumHeight: CGFloat = 56
         HStack(alignment: .top, spacing: Theme.Space.s) {
@@ -206,9 +212,10 @@ struct QuickCommandCodeBlock: View {
 struct QuickCommandParametersGrid: View {
     let parameters: [QuickCommandFlagParameter]
     @Environment(\.windowChrome) private var chrome
+    @Environment(\.commandLibraryGradientFill) private var gradientFill
 
     var body: some View {
-        let palette = QuickCommandCodePalette(chrome: chrome)
+        let palette = QuickCommandCodePalette(chrome: chrome, gradientFill: gradientFill)
         return VStack(alignment: .leading, spacing: Theme.Space.s) {
             Text("Parameters")
                 .font(.system(size: 12, weight: .semibold))
@@ -231,7 +238,7 @@ struct QuickCommandParametersGrid: View {
                     .padding(.horizontal, Theme.Space.m)
                     .padding(.vertical, 20)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .background(chrome.elevated, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+                    .background(gradientFill ?? chrome.elevated, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
                 }
             }
         }

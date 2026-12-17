@@ -145,19 +145,21 @@ enum FamilyAppearanceTests {
             }
             return nil
         }
+        defaults.set(WorkspaceGradient.solid.rawValue, forKey: WorkspaceGradient.storageKey)
         for preset in AppThemePreset.allCases + [.system] {
             driver.selectPreset(preset)
             for isDark in [false, true] {
                 defaults.set(isDark ? "dark" : "light", forKey: TerminalAppearance.storageKey)
                 driver.reapply()
                 for _ in 0..<5 { drain() }
-                FamilyAppearanceTests.checkSettingsPanelEdges(in: settingsWindow)
+                FamilyAppearanceTests.checkSettingsPanelEdges(in: settingsWindow, style: .solid)
                 let material = findBackdrop(in: settingsWindow.contentView!)
                 let chrome = WindowChrome.workspace(isDark: isDark)
                 expect(material?.isOpaque == true && material?.layer?.backgroundColor == NSColor(chrome.background).cgColor,
                        "settings keeps the opaque terminal base for each appearance")
             }
         }
+        defaults.set(WorkspaceGradient.defaultStyle.rawValue, forKey: WorkspaceGradient.storageKey)
         for name in ["Springfield Resident", "Prismatica", "Nord"] {
             let theme = TerminalThemeCatalog.shared.theme(id: "ghostty:" + name)!
             defaults.set(theme.palette.isDark ? "dark" : "light", forKey: TerminalAppearance.storageKey)
@@ -286,7 +288,7 @@ enum FamilyAppearanceTests {
         print("FamilyAppearanceTests passed: preset modes, legacy preference preservation, blocked overrides, preset-owned icon, settings navigation, opaque reading backgrounds, two native surfaces and retained buffers")
     }
 
-    @MainActor static func checkSettingsPanelEdges(in window: NSWindow) {
+    @MainActor static func checkSettingsPanelEdges(in window: NSWindow, style: WorkspaceGradient = .defaultStyle) {
         func navigationSplit(in view: NSView) -> NSSplitView? {
             if let split = view as? NSSplitView,
                split.identifier?.rawValue == "settings.navigationSplit" { return split }
@@ -319,13 +321,35 @@ enum FamilyAppearanceTests {
         let image = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
         content.cacheDisplay(in: content.bounds, to: image)
         let seam = Int((sidebarFrame.maxX * CGFloat(image.pixelsWide) / content.bounds.width).rounded())
+        // 按整窗坐标取样，防止两栏各画一遍渐变，或被分区底色盖住。
+        let gradient: NSBitmapImageRep?
+        if style == .solid {
+            gradient = nil
+        } else {
+            let palette = TerminalThemePreferences.selected(isDark: chrome.isDark).palette
+            let reference = WorkspaceGradientLayer(colors: palette, style: style)
+                .frame(width: content.bounds.width, height: content.bounds.height)
+                .background(chrome.background)
+            // 直接按窗口截图的倍率和色彩空间合成，避免对 colorAt 的通用 RGB 二次转换。
+            let sample = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
+            let context = NSGraphicsContext(bitmapImageRep: sample)!.cgContext
+            let scale = CGFloat(image.pixelsWide) / content.bounds.width
+            context.scaleBy(x: sample.size.width / content.bounds.width, y: sample.size.height / content.bounds.height)
+            ImageRenderer(content: reference).render(rasterizationScale: scale) { _, draw in draw(context) }
+            gradient = sample
+        }
         for dx in -2...1 {
             let pixel = image.colorAt(x: seam + dx, y: image.pixelsHigh / 2)!
-            let expected = NSColor(dx < 0 ? chrome.sidebarBackground : chrome.background).usingColorSpace(image.colorSpace)!
+            let expected: NSColor
+            if let gradient {
+                expected = gradient.colorAt(x: seam + dx, y: gradient.pixelsHigh / 2)!
+            } else {
+                expected = NSColor(dx < 0 ? chrome.sidebarBackground : chrome.background).usingColorSpace(image.colorSpace)!
+            }
             FamilyAppearanceTests.expect(pixel.alphaComponent == 1 && abs(pixel.redComponent - expected.redComponent) < 0.006
                 && abs(pixel.greenComponent - expected.greenComponent) < 0.006
                 && abs(pixel.blueComponent - expected.blueComponent) < 0.006,
-                "settings solid seam at offset \(dx), size=\(content.bounds.size), actual=\(pixel), expected=\(expected)")
+                "settings \(style) seam at offset \(dx), size=\(content.bounds.size), actual=\(pixel), expected=\(expected)")
         }
         guard let close = window.standardWindowButton(.closeButton) else {
             FamilyAppearanceTests.expect(false, "settings keeps its native close button")
@@ -339,7 +363,7 @@ enum FamilyAppearanceTests {
     }
 
     @MainActor static func checkSettingsPages(in window: NSWindow) {
-        let pages = ["appearance", "font", "terminal", "shortcuts", "systemIntegration", "about"]
+        let pages = ["appearance", "gradient", "font", "terminal", "shortcuts", "systemIntegration", "about"]
         for size in [SettingsLayout.windowMinimumSize, SettingsLayout.windowDefaultSize, CGSize(width: 1800, height: 1000)] {
             window.setContentSize(size)
             for page in pages {
@@ -361,7 +385,14 @@ enum FamilyAppearanceTests {
                        "only the selected page heading is exposed: " + page)
                 expect(Set(identifiers.filter { $0.hasPrefix("settings.content.") }) == ["settings.content." + page],
                        "only the selected page scroll area is exposed: " + page)
+                if page == "gradient" {
+                    expect(identifiers.contains("gradients.theme"), "gradient previews identify the active theme")
+                    FamilyAppearanceTests.checkGradientCards(in: window, size: size)
+                    expect(!identifiers.contains("themes.search"), "gradient previews do not expose the theme catalog")
+                }
                 if page == "appearance" {
+                    expect(!identifiers.contains("appearance.gradientStyle") && !identifiers.contains(where: { $0.hasPrefix("gradients.card.") }),
+                           "gradient controls live on their own page")
                     let cards = accessibilityElements(window).filter {
                         (accessibilityValue($0, "accessibilityIdentifier") as? String)?.hasPrefix("themes.card.") == true
                     }
@@ -452,7 +483,71 @@ enum FamilyAppearanceTests {
                 }
             }
         }
-        print("CHECKED: all six independent settings pages at minimum, common and large window sizes; hidden pages excluded from accessibility; preset appearance retained")
+        print("CHECKED: all seven independent settings pages at minimum, common and large window sizes; hidden pages excluded from accessibility; preset appearance retained")
+    }
+
+    @MainActor static func checkGradientCards(in window: NSWindow, size: CGSize) {
+        let styles = WorkspaceGradient.allCases
+        let columns = size == SettingsLayout.windowMinimumSize ? 2 : size == SettingsLayout.windowDefaultSize ? 3 : 4
+        func element(_ identifier: String) -> NSObject? {
+            accessibilityElements(window).first { accessibilityValue($0, "accessibilityIdentifier") as? String == identifier }
+        }
+        func press(_ button: NSObject) {
+            let selector = NSSelectorFromString("accessibilityPerformPress")
+            typealias Press = @convention(c) (AnyObject, Selector) -> Bool
+            expect(unsafeBitCast(button.method(for: selector), to: Press.self)(button, selector), "gradient control activates")
+            for _ in 0..<3 { drain() }
+        }
+        guard let first = element("gradients.card." + styles[0].id), let content = window.contentView else {
+            expect(false, "first gradient is accessible")
+            return
+        }
+        let frame = window.convertFromScreen(accessibilityFrame(first))
+        let point = CGPoint(x: frame.midX, y: frame.midY)
+        let hit = content.hitTest(content.superview?.convert(point, from: nil) ?? point)
+        guard let scroll = hit?.enclosingScrollView ?? (hit as? NSScrollView), let document = scroll.documentView else {
+            expect(false, "gradient grid scrolls at \(size)")
+            return
+        }
+        // LazyVGrid 只创建视口附近的卡片，逐行滚动后检查，不能要求首屏包含全部 16 项。
+        let clip = scroll.contentView
+        let start = clip.bounds.origin
+        for rowStart in stride(from: 0, to: styles.count, by: columns) {
+            let offset = CGFloat(rowStart / columns) * (frame.height + Theme.Space.xl)
+            let y = document.isFlipped ? min(offset, max(0, document.bounds.height - clip.bounds.height)) : max(0, start.y - offset)
+            clip.scroll(to: CGPoint(x: start.x, y: y))
+            scroll.reflectScrolledClipView(clip)
+            for _ in 0..<3 { drain() }
+            var frames: [CGRect] = []
+            for style in styles.dropFirst(rowStart).prefix(columns) {
+                let id = "gradients.card." + style.id
+                guard let card = element(id) else { expect(false, "missing gradient \(id) at \(size)"); return }
+                let names = ["accessibilityTitle", "accessibilityLabel"].compactMap { accessibilityValue(card, $0) as? String }
+                expect(names.contains(style.title), "gradient title \(id): \(names)")
+                let rect = accessibilityFrame(card)
+                expect(abs(rect.width - (rect.height - 26) * 16 / 9) <= 2, "16:9 gradient preview: " + id)
+                if let previous = frames.last {
+                    expect(abs(rect.midY - previous.midY) < 1 && rect.minX >= previous.maxX,
+                           "\(columns) gradient columns at \(size)")
+                }
+                frames.append(rect)
+                if size == SettingsLayout.windowDefaultSize {
+                    press(card)
+                    expect(UserDefaults.standard.string(forKey: WorkspaceGradient.storageKey) == style.rawValue,
+                           "gradient selection persists: " + id)
+                    expect(element(id).flatMap { accessibilityValue($0, "accessibilityValue") as? String } == String(localized: "In Use"),
+                           "selected gradient is announced: " + id)
+                }
+            }
+        }
+        clip.scroll(to: start)
+        scroll.reflectScrolledClipView(clip)
+        if size == SettingsLayout.windowDefaultSize {
+            guard let reset = element("gradients.reset") else { expect(false, "gradient reset available"); return }
+            press(reset)
+            expect(UserDefaults.standard.string(forKey: WorkspaceGradient.storageKey) == WorkspaceGradient.diagonal.rawValue,
+                   "reset restores diagonal")
+        }
     }
 
     @MainActor static func themePreviewTopEdge(of card: NSObject, in window: NSWindow) -> [CGFloat] {

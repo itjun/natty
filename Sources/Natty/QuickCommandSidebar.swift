@@ -14,6 +14,7 @@ struct QuickCommandSidebar: View {
     /// 分屏共用一列命令栏时，标题里写明命令会发给哪个终端。
     let targetTitle: String?
     @ObservedObject private var store = QuickCommandStore.shared
+    @AppStorage(WorkspaceGradient.storageKey) private var gradientStyle = WorkspaceGradient.defaultStyle
     @ObservedObject private var execution: QuickCommandSidebarExecution
     @Environment(\.windowChrome) private var chrome
     @State private var copiedCommandID: UUID?
@@ -102,7 +103,7 @@ struct QuickCommandSidebar: View {
         }
         }
         .foregroundStyle(chrome.text)
-        .background(chrome.auxiliarySidebarBackground)
+        .background(gradientStyle == .solid ? chrome.auxiliarySidebarBackground : Color.clear)
         .contentShape(Rectangle())
         .onTapGesture(perform: focusTerminal)
         .accessibilityElement(children: .contain)
@@ -379,15 +380,22 @@ struct CommandTextField: View {
     var symbol: String?
     var onMoveSelection: ((Int) -> Void)?
     @Environment(\.windowChrome) private var chrome
+    @Environment(\.commandLibraryGradientFill) private var gradientFill
     var body: some View {
-        if symbol == "magnifyingglass" {
-            NativeSearchField(text: $text, placeholder: placeholder, identifier: identifier, onMoveSelection: onMoveSelection,
-                              textColor: NSColor(chrome.text), backgroundColor: NSColor(chrome.background))
-        } else {
-            CommandLiteralField(text: $text, placeholder: placeholder, textColor: .labelColor,
-                backgroundColor: .textBackgroundColor, identifier: identifier,
-                font: .systemFont(ofSize: NSFont.systemFontSize), fillsProposedHeight: true)
+        let isGradientVisible = gradientFill != nil
+        Group {
+            if symbol == "magnifyingglass" {
+                NativeSearchField(text: $text, placeholder: placeholder, identifier: identifier, onMoveSelection: onMoveSelection,
+                                  textColor: NSColor(chrome.text), backgroundColor: isGradientVisible ? .clear : NSColor(chrome.background))
+            } else {
+                CommandLiteralField(text: $text, placeholder: placeholder, textColor: isGradientVisible ? NSColor(chrome.text) : .labelColor,
+                    backgroundColor: isGradientVisible ? .clear : .textBackgroundColor, identifier: identifier,
+                    font: .systemFont(ofSize: NSFont.systemFontSize), fillsProposedHeight: true)
+            }
         }
+        .padding(.horizontal, isGradientVisible ? Theme.Space.s : 0)
+        .frame(maxHeight: isGradientVisible ? Theme.Control.height : nil)
+        .background(gradientFill ?? .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
     }
 
 }

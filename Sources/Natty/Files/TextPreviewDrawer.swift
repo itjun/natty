@@ -10,6 +10,7 @@ struct TextPreviewDrawer: View {
     var isDimmed = false
     var shadeAnimation: Animation? = nil
     var externalFindRequest = 0
+    @AppStorage(WorkspaceGradient.storageKey) private var gradientStyle = WorkspaceGradient.defaultStyle
     @Environment(\.windowChrome) private var chrome
     @State private var converting = false
     @State private var convertError: String?
@@ -35,7 +36,7 @@ struct TextPreviewDrawer: View {
                 if !isWorkspaceCard && !preview.isQuickLook && !showingFormat { formatBar(preview.decoded, preview: preview) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .background(Color.clear)
+            .background(isWorkspaceCard && gradientStyle != .solid ? Color.clear : chrome.readingBackground)
             .onExitCommand(perform: close)
             .onChange(of: preview.entry.path) { _, _ in
                 convertError = nil

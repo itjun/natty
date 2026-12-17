@@ -185,12 +185,32 @@ import SwiftUI
         let tab = model.selectedTab(in: state)!
         defer { model.closeTab(tab.id) }
         let owner = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 1100, height: 800), styleMask: [.titled], backing: .buffered, defer: false)
-        let host = NSHostingView(rootView: AnyView(QuickCommandSidebar(model: model, window: state, tabID: tab.id).frame(width: 260)
-            .environment(\.windowChrome, WindowChrome(isDark: true))))
+        let chrome = WindowChrome.workspace(isDark: true)
+        // 用已知底色模拟整窗渐变，检查命令栏两端在切换风格时是否透出底层。
+        let backdrop = Color(.sRGB, red: 0.2, green: 0.4, blue: 0.6)
+        let host = NSHostingView(rootView: AnyView(QuickCommandSidebar(model: model, window: state, tabID: tab.id)
+            .background(backdrop)
+            .environment(\.windowChrome, chrome)))
+        owner.setContentSize(NSSize(width: 260, height: 800))
         owner.contentView = host
         owner.makeKeyAndOrderFront(nil)
         defer { owner.orderOut(nil) }
-        await settle()
+        for style in [WorkspaceGradient.solid, .sidebarDiffusion, .diagonal] {
+            UserDefaults.standard.set(style.rawValue, forKey: WorkspaceGradient.storageKey)
+            await settle()
+            let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+            host.cacheDisplay(in: host.bounds, to: bitmap)
+            let expected = NSColor(style == .solid ? chrome.auxiliarySidebarBackground : backdrop).usingColorSpace(bitmap.colorSpace)!
+            for x in [0, bitmap.pixelsWide - 1] {
+                let pixel = bitmap.colorAt(x: x, y: bitmap.pixelsHigh / 2)!
+                ModalAppearanceTests.expect(pixel.alphaComponent == 1
+                    && abs(pixel.redComponent - expected.redComponent) < 0.006
+                    && abs(pixel.greenComponent - expected.greenComponent) < 0.006
+                    && abs(pixel.blueComponent - expected.blueComponent) < 0.006,
+                    "Quick command sidebar edge \(x) for \(style), actual=\(pixel), expected=\(expected)")
+            }
+        }
+        UserDefaults.standard.removeObject(forKey: WorkspaceGradient.storageKey)
         func previewElements() -> [NSObject] {
             elements(host) + (owner.childWindows ?? []).flatMap { $0.contentView.map(elements) ?? [] }
         }
@@ -215,18 +235,36 @@ import SwiftUI
         expect(state.section == .commands && owner.attachedSheet == nil, "command management opens as a page")
         state.commandLibraryCollection = QuickCommandCollection.owner(of: item)
         state.commandLibrarySelection = item.id
+        owner.setContentSize(NSSize(width: 1100, height: 800))
         host.rootView = AnyView(QuickCommandLibraryView(model: model, window: state, isWorkspace: true, onClose: {})
-            .environment(\.windowChrome, WindowChrome(isDark: true)))
+            .environment(\.windowChrome, chrome))
         await settle()
         let edit = button("quickCommands.library.edit")
         expect(edit != nil && invoke(edit!, "accessibilityPerformPress"), "main command page offers editing")
         await settle()
         expect(owner.attachedSheet == nil, "editing stays in the main page")
+        for style in [WorkspaceGradient.solid, .diagonal] {
+            UserDefaults.standard.set(style.rawValue, forKey: WorkspaceGradient.storageKey)
+            await settle()
+            let inputs = elements(host).compactMap { $0 as? NSTextField }.filter {
+                $0 is NSSearchField || $0 is CommandLiteralTextField
+            }
+            expect(inputs.count == 2, "library shows search and name fields")
+            for input in inputs {
+                expect(input.drawsBackground == (style == .solid) && input.isBezeled == (style == .solid),
+                       "library input follows \(style) without an opaque bezel over the gradient")
+            }
+        }
+        UserDefaults.standard.removeObject(forKey: WorkspaceGradient.storageKey)
         let fields = elements(host)
         expect(fields.contains { ($0 as? CommandLiteralTextField)?.stringValue == item.alias }, "main page edits selected name")
         let commandFields = fields.compactMap { $0 as? CommandLiteralTextView }
         let original = commandFields.first { $0.accessibilityIdentifier() == "quickCommand.originalScript" }!
         let editor = commandFields.first { $0.accessibilityIdentifier() == "quickCommand.script" }!
+        for field in [original, editor] {
+            expect(!field.drawsBackground && field.enclosingScrollView?.drawsBackground == false,
+                   "command text and its scroll view reveal the workspace background")
+        }
         expect(original.string == item.command && !original.isEditable && original.isSelectable, "original command is copyable and read-only")
         expect(editor.string == item.command, "main page edits complete command text")
         editor.insertText("cancelled draft", replacementRange: NSRange(location: 0, length: (editor.string as NSString).length))
@@ -332,7 +370,7 @@ import SwiftUI
         // cacheDisplay is tagged with the display ICC profile; compare in that
         // space instead of interpreting those channels as untagged sRGB.
         let expected = NSColor(notification ? chrome.notificationBackground : chrome.background).usingColorSpace(bitmap.colorSpace)!
-        expect(abs(pixel.redComponent - expected.redComponent) < 0.03 && abs(pixel.greenComponent - expected.greenComponent) < 0.03 && abs(pixel.blueComponent - expected.blueComponent) < 0.03, "\(name): \(dark ? "dark" : "light") surface, actual \(pixel)")
+        expect(pixel.alphaComponent == 1 && abs(pixel.redComponent - expected.redComponent) < 0.03 && abs(pixel.greenComponent - expected.greenComponent) < 0.03 && abs(pixel.blueComponent - expected.blueComponent) < 0.03, "\(name): \(dark ? "dark" : "light") surface, actual \(pixel)")
         let expectedChromeText = NSColor(chrome.text).usingColorSpace(.sRGB)!
         let expectedSystemText = NSColor(SystemTheme.color(.labelColor, isDark: dark)).usingColorSpace(.sRGB)!
         for object in elements(view) {

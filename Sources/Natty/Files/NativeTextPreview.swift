@@ -9,7 +9,6 @@ enum PreviewCodeStyle {
 
 struct PreviewThemeStyle {
     let chrome: WindowChrome
-    var background: NSColor { NSColor(chrome.background) }
     var foreground: NSColor { NSColor(chrome.text) }
     var bright: NSColor { foreground }
     var selection: NSColor { NSColor(chrome.selection) }
@@ -23,6 +22,7 @@ struct PreviewThemeStyle {
 }
 
 struct NativeTextPreview: NSViewRepresentable {
+    @Environment(\.windowChrome) private var chrome
     let text: String
     let path: String
     let findRequest: Int
@@ -34,7 +34,7 @@ struct NativeTextPreview: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeNSView(context: Context) -> PreviewCodeContainer {
-        let container = PreviewCodeContainer()
+        let container = PreviewCodeContainer(chrome: chrome)
         container.code.onClose = onClose
         return container
     }
@@ -42,6 +42,9 @@ struct NativeTextPreview: NSViewRepresentable {
     func updateNSView(_ container: PreviewCodeContainer, context: Context) {
         let view = container.code
         view.onClose = onClose
+        if view.style.chrome != chrome {
+            view.applyTheme(chrome)
+        }
         if context.coordinator.text != text || context.coordinator.path != path {
             context.coordinator.text = text
             context.coordinator.path = path
@@ -60,23 +63,24 @@ struct NativeTextPreview: NSViewRepresentable {
 /// full-size-content native window; explicit sibling frames prevent any overlap.
 final class PreviewCodeContainer: NSView {
     let scroll = PreviewCodeScrollView()
-    let code = PreviewTextView()
+    let code: PreviewTextView
     private let gutter: PreviewLineGutter
     override var isFlipped: Bool { true }
 
-    init() {
+    init(chrome: WindowChrome) {
+        code = PreviewTextView(chrome: chrome)
         gutter = PreviewLineGutter(textView: code, scrollView: scroll)
         super.init(frame: .zero)
         clipsToBounds = true
-        appearance = SystemTheme.appearance(isDark: code.style.chrome.isDark)
         scroll.automaticallyAdjustsContentInsets = false
         scroll.contentInsets = NSEdgeInsetsZero
         scroll.hasVerticalScroller = false
         scroll.hasHorizontalScroller = false
         scroll.autohidesScrollers = true
         scroll.findBarPosition = .aboveContent
-        scroll.drawsBackground = true
-        scroll.backgroundColor = code.style.background
+        // 正文、行号和滚动留白共用外层背景，滚动时渐变保持在窗口原位。
+        scroll.backgroundColor = .clear
+        scroll.drawsBackground = false
         scroll.clipsToBounds = true
         scroll.documentView = code
         code.lineGutter = gutter
@@ -84,11 +88,6 @@ final class PreviewCodeContainer: NSView {
         addSubview(scroll)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-
-    override func draw(_ dirtyRect: NSRect) {
-        code.style.background.setFill()
-        dirtyRect.fill()
-    }
 
     override func layout() {
         super.layout()
@@ -154,14 +153,10 @@ final class PreviewTextView: NSTextView, NSTextViewDelegate, NSLayoutManagerDele
         paragraph.defaultTabInterval = ("  " as NSString).size(withAttributes: [.font: PreviewCodeStyle.font]).width
         return paragraph
     }()
-    private static let readingChrome: WindowChrome = {
-        var chrome = WindowChrome(isDark: true)
-        chrome.background = .black
-        return chrome
-    }()
-    let style = PreviewThemeStyle(chrome: PreviewTextView.readingChrome)
+    private(set) var style: PreviewThemeStyle
 
-    init() {
+    init(chrome: WindowChrome) {
+        style = PreviewThemeStyle(chrome: chrome)
         let storage = NSTextStorage()
         let layout = NSLayoutManager()
         let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
@@ -182,17 +177,23 @@ final class PreviewTextView: NSTextView, NSTextViewDelegate, NSLayoutManagerDele
         container.widthTracksTextView = false
         maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textContainerInset = NSSize(width: 10, height: 10)
-        appearance = SystemTheme.appearance(isDark: style.chrome.isDark)
-        drawsBackground = true
-        backgroundColor = style.background
-        textColor = style.foreground
+        backgroundColor = .clear
+        drawsBackground = false
         font = PreviewCodeStyle.font
-        insertionPointColor = style.bright
-        selectedTextAttributes = [.backgroundColor: style.selection, .foregroundColor: style.bright]
+        applyTheme(chrome)
         setAccessibilityIdentifier("files.preview.code")
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    // 换主题时只更新颜色，保留当前选区、查找结果和滚动位置。
+    func applyTheme(_ chrome: WindowChrome) {
+        style = PreviewThemeStyle(chrome: chrome)
+        textColor = style.foreground
+        insertionPointColor = style.bright
+        selectedTextAttributes = [.backgroundColor: style.selection, .foregroundColor: NSColor(chrome.selectionText)]
+        decorate()
+    }
 
     override func becomeFirstResponder() -> Bool {
         let result = super.becomeFirstResponder()
@@ -279,14 +280,14 @@ final class PreviewTextView: NSTextView, NSTextViewDelegate, NSLayoutManagerDele
                       width: visibleRect.width, height: max(rect.height, PreviewCodeStyle.lineHeight))
     }
 
-    override func drawBackground(in rect: NSRect) {
-        super.drawBackground(in: rect)
+    override func draw(_ rect: NSRect) {
         if let hoveredLine, hoveredLine != activeLine, let line = lineRect(hoveredLine), line.intersects(rect) {
             style.hoverLine.setFill(); line.fill()
         }
         if let line = lineRect(activeLine), line.intersects(rect) {
             style.activeLine.setFill(); line.fill()
         }
+        super.draw(rect)
     }
 
     override var shouldDrawInsertionPoint: Bool { window?.firstResponder === self && window?.isKeyWindow == true }

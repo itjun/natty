@@ -66,12 +66,21 @@ extension EnvironmentValues {
     }
 }
 
-/// 主窗口和设置都按整窗尺寸铺不透明主题底板。
+/// 主窗口和设置都按整窗尺寸绘制背景，切换页面或拖动分栏时光源位置不变。
 struct WorkspaceBackdrop: View {
     let chrome: WindowChrome
+    let style: WorkspaceGradient
 
     var body: some View {
         ShellBackdrop(chrome: chrome)
+            .overlay {
+                if style != .solid {
+                    WorkspaceGradientLayer(
+                        colors: TerminalThemePreferences.selected(isDark: chrome.isDark).palette,
+                        style: style
+                    )
+                }
+            }
             .ignoresSafeArea()
             .allowsHitTesting(false)
             .accessibilityHidden(true)

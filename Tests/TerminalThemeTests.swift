@@ -17,6 +17,7 @@ enum TerminalThemeTests {
                && catalog.theme(id: TerminalThemeCatalog.defaultDarkID) != nil,
                "bundled Ghostty default themes exist for both appearances")
         TerminalThemeTests.checkPalettes(catalog)
+        TerminalThemeTests.checkSoftGradients(catalog)
         for background in ["000000", "FFFFFF", "FF0000", "00FF00"] {
             var ansi = Array(repeating: "808080", count: 16)
             ansi[4] = "0000FF"
@@ -43,12 +44,12 @@ enum TerminalThemeTests {
             _ = try TerminalThemeCatalog.parse(name: "invalid", text: "background = #FFFFFF")
             expect(false, "incomplete theme rejected")
         } catch {}
-        // 扁平预览卡只铺候选主题实色背景，并展示选中色；不套 ShellBackdrop。
+        // 纯色模式保留候选主题的双区底板和原始终端样例。
         let defaultLight = TerminalThemePreferences.defaultTheme(isDark: false)
         let defaultDark = TerminalThemePreferences.defaultTheme(isDark: true)
         expect(defaultLight.id == TerminalThemeCatalog.defaultLightID && defaultDark.id == TerminalThemeCatalog.defaultDarkID,
                "default themes resolve to GitHub Light Default and Ghostty Default Style Dark")
-        let preview = NSHostingView(rootView: TerminalThemePreview(colors: defaultLight.palette))
+        let preview = NSHostingView(rootView: TerminalThemePreview(colors: defaultLight.palette, gradientStyle: .solid))
         let previewWidth = SettingsLayout.themeMaximumWidth
         let previewSize = CGSize(width: previewWidth, height: previewWidth / SettingsLayout.themePreviewAspectRatio)
         let previewWindow = NSWindow(contentRect: CGRect(origin: .zero, size: previewSize),
@@ -56,10 +57,6 @@ enum TerminalThemeTests {
         previewWindow.isReleasedWhenClosed = false
         previewWindow.contentView = preview
         previewWindow.orderFront(nil)
-        func findBackdrop(in view: NSView) -> ShellBackdropView? {
-            if let backdrop = view as? ShellBackdropView { return backdrop }
-            return view.subviews.lazy.compactMap { findBackdrop(in: $0) }.first
-        }
         func colorDistance(_ left: NSColor, _ right: NSColor) -> CGFloat {
             max(abs(left.redComponent - right.redComponent), abs(left.greenComponent - right.greenComponent),
                 abs(left.blueComponent - right.blueComponent))
@@ -71,11 +68,10 @@ enum TerminalThemeTests {
             let candidate = catalog.theme(id: themeID)!.palette
             let previewSize = CGSize(width: width, height: width / SettingsLayout.themePreviewAspectRatio)
             previewWindow.setContentSize(previewSize)
-            preview.rootView = TerminalThemePreview(colors: candidate)
+            preview.rootView = TerminalThemePreview(colors: candidate, gradientStyle: .solid)
             FamilyAppearanceTests.drain()
             preview.layoutSubtreeIfNeeded()
-            expect(findBackdrop(in: preview) == nil, "flat preview has no shell backdrop: " + themeID)
-            expect(preview.bounds.size == previewSize, "flat preview fills the 3:2 card: " + themeID)
+            expect(preview.bounds.size == previewSize, "preview fills the 3:2 card: " + themeID)
 
             let bitmap = preview.bitmapImageRepForCachingDisplay(in: preview.bounds)!
             preview.cacheDisplay(in: preview.bounds, to: bitmap)
@@ -84,11 +80,21 @@ enum TerminalThemeTests {
             let base = NSColor(Natty.RGBColor(ghosttyHex: candidate.background)!.color).usingColorSpace(bitmap.colorSpace)!
             let selection = NSColor(Natty.RGBColor(ghosttyHex: candidate.selection)!.color).usingColorSpace(bitmap.colorSpace)!
             let selectionText = NSColor(Natty.RGBColor(ghosttyHex: candidate.selectionText)!.color).usingColorSpace(bitmap.colorSpace)!
-            // 顶部内边距仍是主题实色，透明窗口下也不透底。
-            let topPixel = bitmap.colorAt(x: x, y: Int(8 * scale))!
-            expect(colorDistance(topPixel, base) < 0.02, "flat preview uses the solid candidate background: " + themeID)
+            let chrome = candidate.workspaceChrome
+            let sidebar = NSColor(chrome.sidebarBackground).usingColorSpace(bitmap.colorSpace)!
+            let seam = Int((TerminalThemePreview.sidebarWidth * scale).rounded())
+            for dx in -2...1 {
+                let pixel = bitmap.colorAt(x: seam + dx, y: Int(5 * scale))!
+                expect(pixel.alphaComponent == 1 && colorDistance(pixel, dx < 0 ? sidebar : base) < 0.006,
+                       "preview sidebar meets the original base without a rim: " + themeID)
+            }
+            for (y, fill) in [(18, chrome.primarySelectionFill), (36, chrome.secondarySelectionFill)] {
+                let pixel = bitmap.colorAt(x: seam / 2, y: Int(CGFloat(y) * scale))!
+                expect(colorDistance(pixel, NSColor(fill).usingColorSpace(bitmap.colorSpace)!) < 0.006,
+                       "preview shows the candidate T1 steps: " + themeID)
+            }
             // 选中块同时带 selection 底与 selectionText 字，避免与前景色混淆。
-            var hasSelection = false
+            var isSelectionVisible = false
             yLoop: for y in 0..<bitmap.pixelsHigh {
                 for px in 0..<bitmap.pixelsWide {
                     guard let fill = bitmap.colorAt(x: px, y: y), colorDistance(fill, selection) < 0.04 else { continue }
@@ -97,13 +103,13 @@ enum TerminalThemeTests {
                         guard nx >= 0, ny >= 0, nx < bitmap.pixelsWide, ny < bitmap.pixelsHigh,
                               let ink = bitmap.colorAt(x: nx, y: ny) else { continue }
                         if colorDistance(ink, selectionText) < 0.05 {
-                            hasSelection = true
+                            isSelectionVisible = true
                             break yLoop
                         }
                     }
                 }
             }
-            expect(hasSelection, "preview shows the candidate selection color: " + themeID)
+            expect(isSelectionVisible, "preview shows the candidate selection color: " + themeID)
             // 名称移出卡片后样例靠上；表格右侧空白有 ANSI 背景，取样避开字形。
             let tableRows = [2, 6].map { slot in
                 let color = Natty.RGBColor(ghosttyHex: candidate.ansi[slot])!.color
@@ -336,6 +342,94 @@ enum TerminalThemeTests {
         expect(prefs.reset(), "restore themes after backdrop coverage")
         switchAppearance(true)
         print("PASS terminal themes: 819 palettes, T1 selection levels, B2 opaque surfaces, extreme palettes, legacy preservation, shared appearance pair, live switching, retained buffers, failure and resets")
+    }
+
+    private static func checkSoftGradients(_ catalog: TerminalThemeCatalog) {
+        let expect = FamilyAppearanceTests.expect
+        let entries: [(WorkspaceGradient, String, String, String)] = [
+            (.topMist, "S1", "Top Mist", "顶栏微晕"),
+            (.bottomGround, "S2", "Bottom Ground", "底边沉雾"),
+            (.sidebarDiffusion, "S3", "Sidebar Diffusion", "侧栏沁光"),
+            (.upperRight, "C1", "Upper Right Wash", "右上柔光"),
+            (.warmWhisper, "C3", "Warm Whisper", "柔暖微曦"),
+            (.airyDiagonal, "C4", "Airy Diagonal Mist", "青岚斜韵"),
+            (.twinHorizon, "V1", "Twin Horizon Veil", "上下轻幕"),
+            (.cornerCanopy, "V3", "Corner Canopy", "顶角流弧"),
+            (.gentleDome, "V4", "Gentle Dome", "浅穹微光")
+        ]
+        expect(WorkspaceGradient.defaultStyle == .diagonal &&
+               WorkspaceGradient.allCases.map(\.id) == ["A", "B", "E", "F1", "F2", "F3"] + entries.map { $0.1 } + ["solid"],
+               "gradient identifiers, order and default remain stable")
+        for (style, id, english, chinese) in entries {
+            expect(WorkspaceGradient(rawValue: id) == style && style.title == NSLocalizedString(english, comment: ""),
+                   "gradient preference and title: " + id)
+            for (language, title) in [("en", english), ("zh-Hans", chinese)] {
+                let url = Bundle.main.url(forResource: language, withExtension: "lproj")
+                let bundle = url.flatMap { Bundle(url: $0) }
+                expect(bundle?.localizedString(forKey: english, value: "missing", table: nil) == title,
+                       "compiled gradient title: \(language) \(id)")
+            }
+        }
+        func gray(_ background: String, _ foreground: String) -> TerminalThemeColors {
+            TerminalThemeColors(background: background, foreground: foreground, cursor: foreground,
+                cursorText: background, selection: foreground, selectionText: background,
+                ansi: Array(repeating: "808080", count: 16))
+        }
+        let themes = [TerminalThemeCatalog.defaultLightName, TerminalThemeCatalog.defaultDarkName,
+                      "Isocon Dark", "TokyoNight Day", "Darkermatrix", "Poimandres White", "iTerm2 Solarized Dark"]
+        let palettes = themes.map { catalog.theme(id: "ghostty:" + $0)!.palette }
+            + [gray("FFFFFF", "000000"), gray("000000", "FFFFFF"), gray("777777", "000000"),
+               gray("767676", "FFFFFF"), gray("808080", "999999")]
+        for palette in palettes {
+            let base = Natty.RGBColor(ghosttyHex: palette.background)!
+            let text = Natty.RGBColor(ghosttyHex: palette.foreground)!
+            let chrome = palette.workspaceChrome
+            let inks = [chrome.text, chrome.secondary, chrome.accent].map(TerminalThemeTests.rgb)
+            let contrast = base.contrastRatio(with: text)
+            let isMonochrome = !palette.themeSeed.isChromatic
+            let minimum = contrast >= 4.5 ? 4.5 : contrast * 0.92
+            var signatures = Set<Data>()
+            for (style, id, _, _) in entries {
+                let label = "\(id) #\(palette.background) / #\(palette.foreground)"
+                let layer = WorkspaceGradientLayer(colors: palette, style: style)
+                    .frame(width: 128, height: 80).background(base.color)
+                guard let image = ImageRenderer(content: layer).cgImage else {
+                    expect(false, "missing gradient: " + label)
+                    return
+                }
+                let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8,
+                    bytesPerRow: image.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+                let bytes = context.data!.assumingMemoryBound(to: UInt8.self)
+                let count = context.bytesPerRow * image.height
+                expect(signatures.insert(Data(bytes: bytes, count: count)).inserted, "distinct gradient: " + label)
+                var darkest = base, lightest = base
+                var low = SIMD3<UInt8>(repeating: 255), high = SIMD3<UInt8>(repeating: 0)
+                for i in stride(from: 0, to: count, by: 4) {
+                    let r = bytes[i], g = bytes[i + 1], b = bytes[i + 2]
+                    let pixel = Natty.RGBColor(red: Double(r) / 255, green: Double(g) / 255, blue: Double(b) / 255)
+                    if pixel.relativeLuminance < darkest.relativeLuminance { darkest = pixel }
+                    if pixel.relativeLuminance > lightest.relativeLuminance { lightest = pixel }
+                    low = pointwiseMin(low, SIMD3(r, g, b))
+                    high = pointwiseMax(high, SIMD3(r, g, b))
+                    if bytes[i + 3] != 255 || (isMonochrome && (r != g || g != b)) {
+                        expect(false, "opaque gradient respecting monochrome: " + label)
+                    }
+                }
+                let range = (high &- low).max()
+                expect(range >= 4, "visible gradient: \(label), range=\(range)")
+                for background in [darkest, lightest] {
+                    let ratio = background.contrastRatio(with: text)
+                    expect(ratio >= minimum, "gradient contrast: \(label), \(ratio) < \(minimum)")
+                    for ink in inks {
+                        expect(background.contrastRatio(with: ink) >= min(4.5, base.contrastRatio(with: ink) * 0.92),
+                               "workspace text contrast: " + label)
+                    }
+                }
+            }
+        }
+        print("PASS 9 soft gradients: \(palettes.count) palettes, rendered contrast, distinct textures, en/zh-Hans")
     }
 
     private static func rgb(_ color: Color) -> Natty.RGBColor {
