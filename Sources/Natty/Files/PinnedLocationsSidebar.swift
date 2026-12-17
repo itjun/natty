@@ -63,7 +63,7 @@ struct PinnedLocationsSidebar: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
-        .overlay { Rectangle().stroke(chrome.accent.opacity(dropTargeted || dragArea.targeted ? 0.65 : 0), lineWidth: 1).allowsHitTesting(false) }
+        .background(dropTargeted || dragArea.targeted ? chrome.hoverFill : Color.clear)
         .onDrop(of: [.fileURL], delegate: LocationDropDelegate(
             targeted: { dropTargeted = $0 }, perform: { receive($0, before: nil) }))
         .onDisappear { dragArea.cancel(); dragArea.list = nil }

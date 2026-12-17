@@ -145,12 +145,8 @@ struct QuickCommandEditor: View {
                                     identifier: editable ? "quickCommand.script" : "quickCommand.originalScript",
                                     isReadOnly: !editable, onFocusChange: editable ? { commandFocused = $0 } : nil)
             .frame(height: max(Theme.Control.height, CGFloat(visibleLines) * 18 + 12))
-            .background(background, in: shape)
+            .background(editable && commandFocused ? chrome.sidebarBackground : background, in: shape)
             .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(editable && commandFocused ? chrome.accent : chrome.hairline)
-                    .allowsHitTesting(false)
-            }
     }
 
     private var directoryField: some View {
@@ -171,7 +167,6 @@ struct QuickCommandEditor: View {
                 .frame(height: Theme.Control.height)
                 .background(chrome.elevated.opacity(isShellTransparent ? ShellLayout.controlOpacity : 1),
                             in: RoundedRectangle(cornerRadius: Theme.Radius.control))
-                .overlay { RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(chrome.hairline) }
                 .contentShape(Rectangle())
             }
             .buttonStyle(FamilyPlainButtonStyle())

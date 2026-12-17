@@ -62,7 +62,6 @@ final class DropZoneOverlay: NSView {
             path.addLines(between: DropZoneLayout.outline(of: zone, in: bounds.size))
             path.closeSubpath()
             shape.path = path
-            shape.lineWidth = 1
             root.addSublayer(shape)
             shapes[zone] = shape
 
@@ -97,14 +96,11 @@ final class DropZoneOverlay: NSView {
         for (zone, shape) in shapes {
             let on = zone == active
             shape.fillColor = accent.withAlphaComponent(on ? DropZoneLayout.activeFillAlpha : DropZoneLayout.restingFillAlpha).cgColor
-            shape.strokeColor = accent.withAlphaComponent(DropZoneLayout.strokeAlpha).cgColor
         }
         for (zone, label) in labels {
             let on = zone == active
             label.backgroundColor = (on ? accent : background).cgColor
             label.foregroundColor = (on ? background : text).cgColor
-            label.borderColor = accent.withAlphaComponent(DropZoneLayout.strokeAlpha).cgColor
-            label.borderWidth = on ? 0 : 1
         }
         CATransaction.commit()
     }

@@ -423,10 +423,6 @@ struct SettingsView: View {
             RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
                 .fill(chrome.background)
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                .stroke(chrome.hairline, lineWidth: 1)
-        )
     }
 
     private var fontPreviewText: some View {
@@ -502,19 +498,12 @@ private struct SettingsNavigationRow: View {
                 .background(
                     RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
                         .fill(isSelected ? chrome.primarySelection(isActive: isActive)
-                              : (isHovered ? chrome.hoverFill : Color.clear))
+                              : (isHovered || isKeyboardFocused ? chrome.hoverFill : Color.clear))
                 )
                 .contentShape(Rectangle())
         }
         .buttonStyle(FamilyButtonStyle(showsFocusRing: false))
         .onHover { isHovered = $0 }
-        .overlay {
-            if isKeyboardFocused && !isSelected {
-                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                    .strokeBorder(chrome.lineStrong, lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-        }
     }
 }
 

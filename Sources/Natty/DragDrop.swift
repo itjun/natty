@@ -673,9 +673,6 @@ final class DropSessionOverlay: NSView {
         path.fill()
         accent.withAlphaComponent(0.62).setFill()
         path.fill()
-        accent.setStroke()
-        path.lineWidth = 2
-        path.stroke()
     }
 
     /// `zone` uses the canvas layout: origin at the top, y downward.
@@ -828,9 +825,6 @@ final class DragChipView: NSView {
         let path = NSBezierPath(roundedRect: rect, xRadius: 6, yRadius: 6)
         surface.setFill()
         path.fill()
-        ink.withAlphaComponent(0.35).setStroke()
-        path.lineWidth = 1
-        path.stroke()
 
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail

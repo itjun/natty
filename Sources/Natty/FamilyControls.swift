@@ -168,8 +168,8 @@ private final class FamilySliderCell: NSSliderCell {
         if controlView?.window?.firstResponder === controlView {
             NSColor(chrome.focus).setFill(); NSBezierPath(ovalIn: knob.insetBy(dx: -3, dy: -3)).fill()
         }
-        NSColor(chrome.background).setFill(); NSBezierPath(ovalIn: knob).fill()
-        NSColor(chrome.accent).setStroke(); let ring = NSBezierPath(ovalIn: knob); ring.lineWidth = 2; ring.stroke()
+        NSColor(chrome.accent).setFill()
+        NSBezierPath(ovalIn: knob).fill()
     }
 }
 
@@ -193,8 +193,7 @@ struct FamilyNumberInput: View {
                 .disabled(value >= range.upperBound).accessibilityLabel(Text("Increase"))
         }
         .buttonStyle(FamilyButtonStyle()).foregroundStyle(chrome.text)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(chrome.background))
-        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).stroke(focused ? chrome.focus : chrome.lineStrong, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(focused ? chrome.sidebarBackground : chrome.elevated))
         .familyFocusRing(focused)
         .onAppear { draft = String(value) }.onChange(of: value) { _, number in draft = String(number) }
         .onChange(of: focused) { _, active in if !active { commitDraft() } }

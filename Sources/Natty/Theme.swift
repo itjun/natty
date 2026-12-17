@@ -115,8 +115,6 @@ enum Theme {
         static let findButtonSize: CGFloat = 28
         /// Magnifying glass and button symbols in the find bar.
         static let findIconSize: CGFloat = 12
-        /// Border flashed around a terminal when its bell rings (`bell-features = border`).
-        static let bellBorderWidth: CGFloat = 3
         static let bellFlashDuration: Double = 0.6
         /// OSC 9;4 progress bar along the bottom of the title bar (or of the lone pane's strip).
         static let progressBarHeight: CGFloat = 2
@@ -128,8 +126,6 @@ enum Theme {
         static let linkBannerFontSize: CGFloat = 11
         /// The banner never takes more than this share of the terminal's width.
         static let linkBannerMaxWidthRatio: CGFloat = 0.75
-        /// Accent outline while files are dragged over a terminal.
-        static let dropHighlightWidth: CGFloat = 2
         static let dropHighlightFillOpacity: Double = 0.08
         /// Hit area of a button in the title bar (the zoom mark).
         static let headerButtonSize: CGFloat = 20

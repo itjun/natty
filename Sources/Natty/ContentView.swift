@@ -728,16 +728,11 @@ struct RootView: View {
         return Color.clear
     }
 
-    /// Whole-block outline while a block or a multi-selection is about to merge into it.
-    /// Laid over the block; never takes the mouse.
+    /// 拖入分组时只改变底色。
     private func blockFill(_ block: SidebarBlock) -> some View {
-        let active = window.dropHighlight == .block(block)
+        let isActive = window.dropHighlight == .block(block)
         return RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-            .fill(sidebarChrome.accent.opacity(active ? 0.14 : 0))
-            .overlay(
-                RoundedRectangle(cornerRadius: Theme.Radius.card, style: .continuous)
-                    .stroke(sidebarChrome.accent.opacity(active ? 0.9 : 0), lineWidth: 2)
-            )
+            .fill(isActive ? sidebarChrome.hoverFill : Color.clear)
             .allowsHitTesting(false)
     }
 

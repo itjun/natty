@@ -181,7 +181,7 @@ enum GhosttyRuntime {
     private static func terminalConfiguration(settings: TerminalSettings) -> TerminalConfiguration {
         let entries = settings.configEntries().filter { !TerminalSettings.presetColorKeys.contains($0.key) }
         return TerminalConfiguration { builder in
-            // 面板只在 TerminalCanvas 铺一次底色，Metal 负责文字与显式 ANSI 色块。
+            // 整窗共用底板，Metal 负责文字与显式 ANSI 色块。
             builder.withBackgroundOpacity(0)
             for entry in entries {
                 builder.withCustom(entry.key, entry.value)
@@ -945,8 +945,7 @@ final class SSHTerminalNSView: AppTerminalView {
             addSubview(bellBorder)
         }
         guard let layer = bellBorder.layer else { return }
-        layer.borderColor = color.cgColor
-        layer.borderWidth = Theme.PaneStyle.bellBorderWidth
+        layer.backgroundColor = color.withAlphaComponent(0.10).cgColor
         layer.opacity = 0
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 1
@@ -970,7 +969,6 @@ final class SSHTerminalNSView: AppTerminalView {
             url,
             background: NSColor(chrome.elevated),
             text: NSColor(chrome.secondary),
-            border: NSColor(chrome.hairline),
             in: bounds
         )
     }
@@ -1128,8 +1126,6 @@ final class SSHTerminalNSView: AppTerminalView {
             addSubview(dropHighlight)
         }
         let accent = NSColor(WindowChrome.resolve(isDark: AppearanceDriver.shared.isDark).accent)
-        dropHighlight.layer?.borderColor = accent.cgColor
-        dropHighlight.layer?.borderWidth = Theme.PaneStyle.dropHighlightWidth
         dropHighlight.layer?.backgroundColor = accent.withAlphaComponent(Theme.PaneStyle.dropHighlightFillOpacity).cgColor
     }
 
@@ -1529,7 +1525,6 @@ final class TerminalLinkBanner: NSView {
         super.init(frame: frameRect)
         wantsLayer = true
         layer?.cornerRadius = Theme.Radius.row
-        layer?.borderWidth = 1
         label.font = .systemFont(ofSize: Theme.PaneStyle.linkBannerFontSize)
         label.lineBreakMode = .byTruncatingMiddle
         label.maximumNumberOfLines = 1
@@ -1545,9 +1540,8 @@ final class TerminalLinkBanner: NSView {
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-    func show(_ url: String, background: NSColor, text: NSColor, border: NSColor, in container: NSRect) {
+    func show(_ url: String, background: NSColor, text: NSColor, in container: NSRect) {
         layer?.backgroundColor = background.cgColor
-        layer?.borderColor = border.cgColor
         label.textColor = text
         label.stringValue = url
         let paddingX = Theme.Space.s

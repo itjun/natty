@@ -143,7 +143,6 @@ struct QuickCommandLibraryView: View {
             QuickCommandLibraryHeader(model: model, window: window)
             HStack(alignment: .top, spacing: 20) {
                 QuickCommandLibraryNavigation(model: model, window: window).frame(width: SheetLayout.commandLibraryNavigation)
-                Divider()
                 detailContent
             }
         }

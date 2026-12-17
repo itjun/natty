@@ -194,7 +194,6 @@ struct QuickCommandCodeBlock: View {
         }
         .padding(.horizontal, Theme.Space.m)
         .background(palette.background, in: shape)
-        .overlay(shape.strokeBorder(chrome.hairline, lineWidth: 1).allowsHitTesting(false))
         .task(id: isCopied) {
             guard isCopied else { return }
             do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
@@ -233,7 +232,6 @@ struct QuickCommandParametersGrid: View {
                     .padding(.vertical, 20)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .background(chrome.elevated, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.control).strokeBorder(chrome.hairline, lineWidth: 1))
                 }
             }
         }

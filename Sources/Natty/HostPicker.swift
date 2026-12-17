@@ -202,9 +202,6 @@ struct HostPicker: View {
             .padding(.horizontal, Theme.Space.l)
             .padding(.vertical, Theme.Space.m)
             .background(chrome.sidebarBackground)
-            .overlay(alignment: .top) {
-                Rectangle().fill(chrome.hairline).frame(height: 1)
-            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(chrome.background)
@@ -255,11 +252,7 @@ struct HostPicker: View {
         .frame(height: SheetLayout.searchFieldHeight)
         .background(
             RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                .fill(searchFocused ? chrome.background : chrome.elevated)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                .stroke(searchFocused ? chrome.accent : chrome.hairline, lineWidth: 1)
+                .fill(searchFocused ? chrome.sidebarBackground : chrome.elevated)
         )
         .familyFocusRing(searchFocused)
     }

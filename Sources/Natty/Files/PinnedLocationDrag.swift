@@ -224,12 +224,6 @@ private final class PinnedLocationDragPreview: NSView {
         let secondary = NSColor(removing ? chrome.accent : chrome.secondary)
         NSColor(removing ? chrome.accentFill : chrome.background).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill()
-        if removing {
-            foreground.withAlphaComponent(0.45).setStroke()
-            let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 4, yRadius: 4)
-            outline.lineWidth = 1
-            outline.stroke()
-        }
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingMiddle
         (title as NSString).draw(in: NSRect(x: 12, y: 26, width: bounds.width - 24, height: 18),

@@ -35,7 +35,6 @@ enum DropZoneLayout {
     static let labelPaddingY: CGFloat = 3
     static let restingFillAlpha: CGFloat = 0.08
     static let activeFillAlpha: CGFloat = 0.26
-    static let strokeAlpha: CGFloat = 0.35
     /// Points along each arc when the circles are turned into paths.
     static let arcSegments = 72
 

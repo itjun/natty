@@ -241,11 +241,7 @@ struct ShortcutsSettingsPage: View {
                 .frame(width: SettingsLayout.shortcutRecorderWidth, height: SettingsLayout.shortcutRecorderHeight)
                 .background(
                     RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                        .fill(chrome.background)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                        .stroke(recording ? chrome.accent : chrome.hairline, lineWidth: recording ? 2 : 1)
+                        .fill(recording ? chrome.sidebarBackground : chrome.elevated)
                 )
                 .contentShape(Rectangle())
         }
@@ -350,11 +346,7 @@ struct ShortcutsSettingsPage: View {
         .frame(height: SettingsLayout.shortcutSearchHeight)
         .background(
             RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                .fill(searchFocused ? chrome.background : chrome.elevated)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                .stroke(searchFocused ? chrome.accent : chrome.hairline, lineWidth: 1)
+                .fill(searchFocused ? chrome.sidebarBackground : chrome.elevated)
         )
         .familyFocusRing(searchFocused)
     }

@@ -105,21 +105,6 @@ private struct FilePairGrid: View {
                             .zIndex(1)
                     }
                 }
-                if isSplit {
-                    ForEach(PaneLayout.dividers(of: layout, in: rect)) { divider in
-                        let isVertical = divider.axis == .vertical
-                        Rectangle()
-                            .fill(TerminalCanvas.splitDividerFill(isDark: chrome.isDark))
-                            .frame(
-                                width: isVertical ? 1 : divider.frame.width,
-                                height: isVertical ? divider.frame.height : 1
-                            )
-                            .position(x: divider.frame.midX, y: divider.frame.midY)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                            .zIndex(3)
-                    }
-                }
                 ForEach(PaneLayout.dividers(of: layout, in: rect)) { divider in
                     dividerControl(divider)
                 }
@@ -127,7 +112,6 @@ private struct FilePairGrid: View {
                     let area = PaneLayout.reminder(for: zone.edge, in: frame)
                     RoundedRectangle(cornerRadius: Theme.Radius.card)
                         .fill(chrome.accentFill.opacity(0.65))
-                        .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(chrome.accent, lineWidth: 2))
                         .frame(width: area.width, height: area.height)
                         .offset(x: area.minX, y: area.minY)
                         .allowsHitTesting(false)
@@ -302,7 +286,6 @@ private struct FileEndpointPanel: View {
             if window.filesDropTarget == .group(groupID) {
                 RoundedRectangle(cornerRadius: Theme.Radius.card)
                     .fill(chrome.accentFill.opacity(0.65))
-                    .overlay(RoundedRectangle(cornerRadius: Theme.Radius.card).stroke(chrome.accent, lineWidth: 2))
                     .overlay { Text("Release to open files").font(Theme.Font.sectionTitle) }
                     .padding(4).allowsHitTesting(false)
             }

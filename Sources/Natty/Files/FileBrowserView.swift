@@ -516,13 +516,6 @@ struct FileColumnView: View {
         .defaultRowSurface(selected: isRowSelected,
                            legacyFill: isRowSelected ? chrome.secondarySelection(isActive: isActive) : (hovered == entry.path ? chrome.hoverFill : .clear),
                            radius: 0, isKeyboardTarget: isKeyboardTarget)
-        .overlay {
-            if dropping {
-                RoundedRectangle(cornerRadius: Theme.Radius.row)
-                    .stroke(chrome.accent, lineWidth: 1)
-                    .padding(.horizontal, Theme.Space.xs)
-            }
-        }
         .overlay(alignment: .bottom) {
             Rectangle().fill(chrome.hairline).frame(height: 0.5)
         }
@@ -576,8 +569,7 @@ struct FileColumnView: View {
     private var dropHint: some View {
         if let dropRefusal {
             RoundedRectangle(cornerRadius: Theme.Radius.card)
-                .stroke(chrome.danger, lineWidth: 1)
-                .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(chrome.danger.opacity(0.1)))
+                .fill(chrome.danger.opacity(0.1))
                 .overlay {
                     Label(dropRefusal, systemImage: "nosign")
                         .font(Theme.Font.sectionTitle)
@@ -594,8 +586,7 @@ struct FileColumnView: View {
                 return column.isRemote ? String(localized: "Release to upload") : String(localized: "Release to copy here")
             }()
             RoundedRectangle(cornerRadius: Theme.Radius.card)
-                .stroke(chrome.accent, lineWidth: 1)
-                .background(RoundedRectangle(cornerRadius: Theme.Radius.card).fill(chrome.accentFill.opacity(0.6)))
+                .fill(chrome.accentFill.opacity(0.6))
                 .overlay {
                     Text(verbatim: text)
                         .font(Theme.Font.sectionTitle)

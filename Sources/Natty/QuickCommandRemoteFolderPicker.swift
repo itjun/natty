@@ -105,7 +105,6 @@ struct QuickCommandRemoteFolderPicker: View {
                     HStack(spacing: 0) {
                         ForEach(paths.indices, id: \.self) { index in
                             let path = paths[index]
-                            if index > 0 { Divider() }
                             column(path, highlighted: index + 1 < paths.count ? paths[index + 1] : nil)
                                 .id(path)
                         }
