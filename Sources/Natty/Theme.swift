@@ -1,6 +1,30 @@
 import AppKit
 import SwiftUI
 
+/// 每组列表只匹配一个选中底色，文字、点击区域和拖动锚点始终留在原行。
+struct MovingSelection: View {
+    @Environment(\.accessibilityReduceMotion) private var isMotionReduced
+    let namespace: Namespace.ID
+    let isSelected: Bool
+    let fill: Color
+    var shape = RoundedRectangle(cornerRadius: Theme.Radius.control)
+    var duration: TimeInterval = 0.22
+
+    var body: some View {
+        ZStack {
+            if isSelected && !isMotionReduced {
+                shape.fill(fill)
+                    .matchedGeometryEffect(id: "selection", in: namespace)
+                    .transition(.identity)
+            } else {
+                shape.fill(fill).transition(.identity)
+            }
+        }
+        .animation(isMotionReduced ? nil : Theme.Motion.glide(duration), value: isSelected)
+        .allowsHitTesting(false)
+    }
+}
+
 enum Theme {
     private static func dynamic(_ light: NSColor, _ dark: NSColor) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
@@ -62,8 +86,11 @@ enum Theme {
 
     /// 工作区动效只改变呈现，不延后选择或键盘焦点。
     enum Motion {
-        static let selectionDuration: TimeInterval = 0.14
-        static let terminalDuration: TimeInterval = 0.16
+        static let terminalDuration: TimeInterval = 0.135
+
+        static func glide(_ duration: TimeInterval) -> Animation {
+            .timingCurve(0.22, 1, 0.36, 1, duration: duration)
+        }
     }
 
     /// 主窗口的共用排版尺寸。
