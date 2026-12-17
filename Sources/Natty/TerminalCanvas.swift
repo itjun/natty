@@ -406,15 +406,22 @@ struct TerminalCanvas: View {
                 .position(x: frame.midX, y: frame.minY + headerHeight / 2)
                 .zIndex(4)
         }
-        if let findState = find.states[tab.sessionID] {
-            let findTop = frame.minY + headerHeight
-            TerminalFindBar(state: findState, onFocus: { model.notePaneFocused(tab.id, in: window) })
-                .environment(\.windowChrome, paneChrome)
-                .environment(\.colorScheme, paneChrome.isDark ? .dark : .light)
-                .frame(width: frame.width, height: Theme.PaneStyle.findBarHeight)
-                .position(x: frame.midX, y: findTop + Theme.PaneStyle.findBarHeight / 2)
-                .zIndex(4)
+        // 只让查找栏进出，终端仍一次性更新可用行数，避免动画期间反复重排。
+        let isFinding = find.openSessionIDs.contains(tab.sessionID)
+        ZStack {
+            if isFinding, let findState = find.states[tab.sessionID] {
+                TerminalFindBar(state: findState, onFocus: { model.notePaneFocused(tab.id, in: window) })
+                    .environment(\.windowChrome, paneChrome)
+                    .environment(\.colorScheme, paneChrome.isDark ? .dark : .light)
+                    .transition(.asymmetric(insertion: .offset(y: -6).combined(with: .opacity), removal: .opacity))
+            }
         }
+        .animation(isMotionReduced ? nil : Theme.Motion.glide(isFinding ? 0.19 : 0.105), value: isFinding)
+        .frame(width: frame.width, height: Theme.PaneStyle.findBarHeight)
+        .clipped()
+        .allowsHitTesting(isFinding)
+        .position(x: frame.midX, y: frame.minY + headerHeight + Theme.PaneStyle.findBarHeight / 2)
+        .zIndex(4)
     }
 
     /// 整个分屏共用的命令栏，占画布最右一列，内容跟着当前终端走。

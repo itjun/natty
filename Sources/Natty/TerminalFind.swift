@@ -221,6 +221,7 @@ final class TerminalFind: ObservableObject {
 
 /// Strip under a pane's title bar (and under the connection banner when both show).
 struct TerminalFindBar: View {
+    @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @Environment(\.workspaceGradientStyle) private var gradientStyle
     @Environment(\.windowChrome) private var chrome
     @ObservedObject var state: TerminalFindState
@@ -244,6 +245,8 @@ struct TerminalFindBar: View {
                         .font(.system(size: 12).monospacedDigit())
                         .foregroundStyle(chrome.secondary)
                         .lineLimit(1)
+                        .contentTransition(.opacity)
+                        .animation(isMotionReduced ? nil : .easeOut(duration: 0.11), value: label)
                         .accessibilityLabel(Text(label))
                 }
                 // Ghostty's `navigate_search:next` starts at the bottom match and walks up into older
