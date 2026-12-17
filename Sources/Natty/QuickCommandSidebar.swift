@@ -17,6 +17,8 @@ struct QuickCommandSidebar: View {
     @AppStorage(WorkspaceGradient.storageKey) private var gradientStyle = WorkspaceGradient.defaultStyle
     @ObservedObject private var execution: QuickCommandSidebarExecution
     @Environment(\.windowChrome) private var chrome
+    @Environment(\.accessibilityReduceMotion) private var isMotionReduced
+    @Namespace private var commandSelection
     @State private var copiedCommandID: UUID?
     @FocusState private var isListFocused: Bool
     private static let listSpacing: CGFloat = 4
@@ -164,7 +166,7 @@ struct QuickCommandSidebar: View {
 
     private func commandRow(_ item: QuickCommand, number: Int) -> some View {
         QuickCommandSidebarRow(item: item, number: number, isSelected: selectedCommandID == item.id,
-                              select: { selectCommand(item) })
+                              selection: commandSelection, select: { selectCommand(item) })
     }
 
     private func commandDetails(_ item: QuickCommand) -> some View {
@@ -198,6 +200,12 @@ struct QuickCommandSidebar: View {
         .padding(.bottom, 12)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("quickCommands.details." + tabID.uuidString)
+        .keyframeAnimator(initialValue: 1.0, trigger: item.id) { view, progress in
+            view.opacity(progress).offset(y: CGFloat(-3 * (1 - progress)))
+        } keyframes: { _ in
+            MoveKeyframe(isMotionReduced ? 1.0 : 0.0)
+            CubicKeyframe(1.0, duration: 0.16)
+        }
     }
 
     private func commandText(_ item: QuickCommand) -> some View {
@@ -215,6 +223,7 @@ private struct QuickCommandSidebarRow: View {
     let item: QuickCommand
     let number: Int
     let isSelected: Bool
+    let selection: Namespace.ID
     let select: () -> Void
     @Environment(\.windowChrome) private var chrome
     @Environment(\.controlActiveState) private var controlActiveState
@@ -257,10 +266,10 @@ private struct QuickCommandSidebarRow: View {
                 .accessibilityHidden(true)
         }
         .help(item.alias + "\n" + item.command + "\n" + String(localized: "Drag into a terminal to run"))
-        .defaultRowSurface(selected: isSelected,
-                           legacyFill: isSelected ? chrome.auxiliarySelection(isActive: isActive)
-                               : (isHovered ? chrome.hoverFill : .clear))
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
+        .background(MovingSelection(namespace: selection, isSelected: isSelected,
+                                    fill: isSelected ? chrome.auxiliarySelection(isActive: isActive)
+                                        : (isHovered ? chrome.hoverFill : .clear), duration: 0.195))
         .onHover { isHovered = $0 }
     }
 }

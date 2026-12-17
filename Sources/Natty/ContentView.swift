@@ -13,7 +13,8 @@ struct RootView: View {
     @AppStorage(SidebarLayout.widthKey) private var sidebarWidth: Double = SidebarLayout.defaultWidth
     @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var isMotionReduced
+    @Namespace private var navigationSelection
+    @Namespace private var sessionSelection
     @StateObject private var dropRelay = CanvasDropRelay()
     @StateObject private var pinnedLocationDrag = PinnedLocationDragArea()
     @State private var renamingPanelID: UUID?
@@ -249,7 +250,7 @@ struct RootView: View {
 
     private func navigationRow(_ title: LocalizedStringKey, symbol: String, active: Bool,
                                action: @escaping () -> Void) -> some View {
-        SidebarNavigationRow(title: title, symbol: symbol, isSelected: active, action: action)
+        SidebarNavigationRow(title: title, symbol: symbol, isSelected: active, selection: navigationSelection, action: action)
     }
 
     private var sidebarList: some View {
@@ -529,9 +530,8 @@ struct RootView: View {
             .foregroundStyle(rowChrome.text)
             .environment(\.windowChrome, rowChrome)
             .padding(.horizontal, SidebarLayout.contentInset).frame(height: SidebarLayout.rowHeight)
-            .background(RoundedRectangle(cornerRadius: Theme.Radius.control).fill(rowFill(selected: selected && !row.isSplit,
-                hovered: hoveredTabID == row.panelID, tabID: row.focusedTabID))
-                .animation(isMotionReduced ? nil : .easeOut(duration: Theme.Motion.selectionDuration), value: selected))
+            .background(sessionBackground(row.focusedTabID, isSelected: selected && !row.isSplit,
+                                          isHovered: hoveredTabID == row.panelID))
             .background(PanelRowAnchor(ids: row.leafIDs, relay: dropRelay))
             .background(QuickCommandCopyTarget(chrome: sidebarChrome) { id in
                 model.copyLibraryCommand(id, to: tab.isLocal ? .local : .host(tab.alias ?? ""), in: window)
@@ -586,8 +586,7 @@ struct RootView: View {
         .environment(\.windowChrome, rowChrome)
         .padding(.leading, 29).padding(.trailing, SidebarLayout.contentInset)
         .frame(height: SidebarLayout.rowHeight)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.control)
-            .fill(rowFill(selected: isSelected, hovered: hoveredTabID == tab.id, tabID: tab.id)))
+        .background(sessionBackground(tab.id, isSelected: isSelected, isHovered: hoveredTabID == tab.id))
         .background(PanelRowAnchor(ids: [tab.id], relay: dropRelay, isPane: true))
         .overlay {
             TabDragHandle(
@@ -712,6 +711,12 @@ struct RootView: View {
             onRename: { beginWorkspaceRename(workspace) })
     }
 
+    private func sessionBackground(_ tabID: UUID, isSelected: Bool, isHovered: Bool) -> some View {
+        // 多选时其余选中行保留各自的底色，只有当前会话参与滑动。
+        MovingSelection(namespace: sessionSelection, isSelected: isSelected && window.selectedTabID == tabID,
+                        fill: rowFill(selected: isSelected, hovered: isHovered, tabID: tabID))
+    }
+
     private func rowFill(selected: Bool, hovered: Bool, tabID: UUID) -> Color {
         if window.dropHighlight == .sidebarRow(tabID) || window.dropHighlight == .sidebar {
             if selected {
@@ -757,6 +762,7 @@ private struct SidebarNavigationRow: View {
     let title: LocalizedStringKey
     let symbol: String
     let isSelected: Bool
+    let selection: Namespace.ID
     let action: () -> Void
     @Environment(\.windowChrome) private var chrome
     @Environment(\.controlActiveState) private var controlActiveState
@@ -775,9 +781,9 @@ private struct SidebarNavigationRow: View {
             .foregroundStyle(rowChrome.text)
             .padding(.horizontal, 12).frame(height: 40)
             .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.control)
-                    .fill(isSelected ? chrome.categorySelection(isActive: isActive)
-                          : (isHovered ? chrome.hoverFill : Color.clear))
+                MovingSelection(namespace: selection, isSelected: isSelected,
+                                fill: isSelected ? chrome.categorySelection(isActive: isActive)
+                                    : (isHovered ? chrome.hoverFill : Color.clear))
             )
             .contentShape(Rectangle())
         }
