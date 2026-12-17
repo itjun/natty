@@ -221,6 +221,7 @@ final class TerminalFind: ObservableObject {
 
 /// Strip under a pane's title bar (and under the connection banner when both show).
 struct TerminalFindBar: View {
+    @Environment(\.workspaceGradientStyle) private var gradientStyle
     @Environment(\.windowChrome) private var chrome
     @ObservedObject var state: TerminalFindState
     /// Re-renders the button hints when a shortcut changes.
@@ -232,9 +233,12 @@ struct TerminalFindBar: View {
         let _ = shortcutsRevision
         if state.isOpen {
             HStack(spacing: Theme.Space.s) {
-                TerminalFindField(state: state, onFocus: onFocus)
+                let fill = chrome.gradientControlFill(for: gradientStyle)
+                TerminalFindField(state: state, onFocus: onFocus, isGradientVisible: fill != nil)
+                    .padding(.horizontal, fill == nil ? 0 : Theme.Space.s)
                     .frame(maxWidth: Theme.PaneStyle.findFieldMaxWidth)
                     .frame(height: Theme.PaneStyle.findFieldHeight)
+                    .background(fill ?? .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
                 if let label = state.matchLabel {
                     Text(label)
                         .font(.system(size: 12).monospacedDigit())
@@ -308,6 +312,7 @@ struct TerminalFindField: NSViewRepresentable {
     @Environment(\.windowChrome) private var chrome
     @ObservedObject var state: TerminalFindState
     var onFocus: () -> Void
+    var isGradientVisible = false
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -315,7 +320,6 @@ struct TerminalFindField: NSViewRepresentable {
         let field = TerminalFindTextField()
         field.isBezeled = true
         field.bezelStyle = .roundedBezel
-        field.drawsBackground = true
         field.focusRingType = .default
         field.usesSingleLineMode = true
         field.cell?.isScrollable = true
@@ -327,8 +331,8 @@ struct TerminalFindField: NSViewRepresentable {
     }
 
     func updateNSView(_ field: TerminalFindTextField, context: Context) {
-        field.textColor = NSColor(state.failed ? chrome.danger : chrome.text)
-        field.backgroundColor = NSColor(chrome.background)
+        field.applyInputColors(text: NSColor(state.failed ? chrome.danger : chrome.text),
+                               background: isGradientVisible ? .clear : NSColor(chrome.background))
         field.findState = state
         field.onFocus = onFocus
         if field.stringValue != state.query {

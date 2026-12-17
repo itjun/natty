@@ -141,6 +141,7 @@ private struct FamilySheetAnchor<Sheet: View>: NSViewRepresentable {
     @Binding var isPresented: Bool
     let size: NSSize
     let sheet: Sheet
+    @Environment(\.workspaceGradientStyle) private var gradientStyle
     @Environment(\.windowChrome) private var chrome
     @Environment(\.colorScheme) private var colorScheme
 
@@ -151,11 +152,12 @@ private struct FamilySheetAnchor<Sheet: View>: NSViewRepresentable {
         let presented = isPresented
         let binding = $isPresented
         let content = AnyView(sheet
+            .environment(\.workspaceGradientStyle, gradientStyle)
             .environment(\.windowChrome, chrome).environment(\.colorScheme, colorScheme)
             .font(Theme.Font.body).tint(chrome.accent)
             .buttonStyle(FamilyButtonStyle(kind: .secondary))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(chrome.background))
+            .background { WorkspaceBackdrop(chrome: chrome, style: gradientStyle) })
         // Updating the binding or making a key window inside a SwiftUI update is reentrant.
         DispatchQueue.main.async { [weak view, weak coordinator] in
             guard let coordinator else { return }
