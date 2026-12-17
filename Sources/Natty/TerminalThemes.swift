@@ -101,9 +101,7 @@ final class AppearanceDriver: ObservableObject {
     private static func refreshWindowThemes() {
         for isDark in [false, true] {
             let theme = TerminalThemePreferences.selected(isDark: isDark)
-            var chrome = theme.palette.applicationChrome()
-            chrome.gradientColors = theme.palette.gradientColors.map(\.color)
-            WindowChrome.themeOverrides[isDark] = chrome
+            WindowChrome.themeOverrides[isDark] = theme.palette.applicationChrome()
         }
     }
 

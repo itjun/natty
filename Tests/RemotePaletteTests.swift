@@ -26,9 +26,9 @@ enum RemotePaletteTests {
                     (chrome.text, .labelColor), (chrome.secondary, .secondaryLabelColor),
                     (chrome.accent, .controlAccentColor), (chrome.hairline, .separatorColor),
                     (chrome.selectionText, .selectedTextColor),
-                    (chrome.sessionSelection(isActive: true), .selectedContentBackgroundColor),
+                    (chrome.categorySelection(isActive: true), .selectedContentBackgroundColor),
                     (chrome.sessionSelection(isActive: false), .unemphasizedSelectedContentBackgroundColor),
-                    (chrome.sessionRowChrome(isSelected: true, isActive: true).text, .alternateSelectedControlTextColor),
+                    (chrome.categoryRowChrome(isSelected: true, isActive: true).text, .alternateSelectedControlTextColor),
                     (chrome.sessionRowChrome(isSelected: true, isActive: false).text, .unemphasizedSelectedTextColor),
                 ]
                 for (actual, expected) in pairs {
@@ -38,6 +38,15 @@ enum RemotePaletteTests {
                 let sidebar = NSColor(chrome.sidebarBackground).usingColorSpace(.sRGB)!
                 expect(sidebar.alphaComponent > 0.99 && !matches(sidebar, NSColor(colors.color(colors.background))),
                        "Sidebars are opaque and stand apart from the terminal background, dark=\(isDark)")
+                let auxiliary = NSColor(chrome.auxiliarySidebarBackground).usingColorSpace(.sRGB)!
+                RemotePaletteTests.expect(auxiliary.alphaComponent == 1 && !RemotePaletteTests.matches(auxiliary, sidebar)
+                    && !RemotePaletteTests.matches(auxiliary, NSColor(chrome.background)),
+                    "Native fallback preserves both opaque sidebar planes")
+                RemotePaletteTests.expect(chrome.readingBackground == chrome.background
+                    && chrome.categorySelection(isActive: false) == chrome.sessionSelection(isActive: true)
+                    && chrome.sessionSelection(isActive: false) == chrome.auxiliarySelection(isActive: true)
+                    && chrome.auxiliarySelection(isActive: false) == chrome.inactiveSelectionFill,
+                    "Inactive rows step down one level")
                 expect(matches(NSColor(colors.color(colors.background)), .textBackgroundColor), "Terminal uses the native reading background")
                 expect(colors.ansi.count == 16, "All terminal ANSI slots remain available")
                 for isFocused in [false, true] {

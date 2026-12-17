@@ -170,17 +170,17 @@ struct QuickCommandRemoteFolderPicker: View {
         let isTarget = entry.path == selection
         let isActive = controlActiveState != .inactive
         let rowChrome = isTarget
-            ? chrome.sessionRowChrome(isSelected: true, isActive: isActive)
-            : chrome.secondaryRowChrome(isSelected: highlighted, isActive: isActive)
+            ? chrome.categoryRowChrome(isSelected: true, isActive: isActive)
+            : chrome.sessionRowChrome(isSelected: highlighted, isActive: isActive)
         let fill: Color = {
-            if isTarget { return chrome.primarySelection(isActive: isActive) }
-            if highlighted { return chrome.secondarySelection(isActive: isActive) }
+            if isTarget { return chrome.categorySelection(isActive: isActive) }
+            if highlighted { return chrome.sessionSelection(isActive: isActive) }
             return .clear
         }()
         return Button { select(entry.path) } label: {
             HStack(spacing: Theme.Space.s) {
                 Image(systemName: "folder")
-                Text(verbatim: entry.name).lineLimit(1).truncationMode(.middle)
+                Text(verbatim: entry.name).fontWeight(isTarget ? .semibold : .regular).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: Theme.Space.xs)
                 Image(systemName: "chevron.right")
                     .font(Theme.Font.rowMeta)

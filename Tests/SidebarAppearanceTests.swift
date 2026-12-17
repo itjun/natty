@@ -42,15 +42,16 @@ import SwiftUI
                           let item = split.splitViewItems.first else { fatalError("missing production navigation split") }
                     SidebarAppearanceTests.expect(item.canCollapse, "工作区导航仍可折叠")
                     let backdrops = views(of: ShellBackdropView.self, in: host.view)
-                    expect(backdrops.count == 1 && backdrops.first?.showsTerminalCards == true,
-                           "\(section) 的面板共用一张整窗渐变")
+                    expect(backdrops.count == 1 && backdrops.first?.isOpaque == true,
+                           "\(section) 的面板共用不透明主题底板")
                     let materials = views(of: NSVisualEffectView.self, in: split.splitView.arrangedSubviews[0])
                     SidebarAppearanceTests.expect(!materials.contains { $0.material == .sidebar && $0.blendingMode == .behindWindow },
-                        "导航底下没有遮挡整窗渐变的独立侧栏材质")
+                        "导航不采样桌面材质")
                     SidebarAppearanceTests.expect(split.splitView.dividerColor.alphaComponent == 0
                         && split.splitView.dividerThickness == 0,
                         "navigation hides its separator while preserving the resize geometry: section=\(section), width=\(split.splitView.dividerThickness), alpha=\(split.splitView.dividerColor.alphaComponent)")
-                    if section == .terminals { checkSidebarSeam(in: host.view, split: split.splitView) }
+                    let chrome = WindowChrome.workspace(isDark: isDark)
+                    SidebarAppearanceTests.checkSidebarSeam(in: host.view, split: split.splitView, chrome: chrome)
                     let edge = split.splitView.arrangedSubviews[0].frame.maxX
                     let drawn = NSRect(x: edge, y: 0, width: 0, height: split.splitView.bounds.height)
                     let handle = split.splitView(split.splitView, effectiveRect: drawn, forDrawnRect: drawn, ofDividerAt: 0)
@@ -94,23 +95,17 @@ import SwiftUI
         defaults.set("system", forKey: TerminalAppearance.storageKey)
         driver.reapply()
         SidebarAppearanceTests.expect(driver.isDark == TerminalAppearance.systemIsDark, "follow system appearance")
-        print("SidebarAppearanceTests passed: edge-to-edge gradient panes, accessibility fallback, square navigation and native split geometry")
+        print("SidebarAppearanceTests passed: opaque B2 panes, accessibility fallback, square navigation and native split geometry")
     }
 
     @MainActor static func checkTerminalCardFill() {
-        let fill = TerminalCardFill(color: .white).frame(width: 16, height: 16)
-        let image = ImageRenderer(content: fill).cgImage!
-        let pixel = NSBitmapImageRep(cgImage: image).colorAt(x: 8, y: 8)!
-        let workspace = NSWorkspace.shared
-        let expected = ShellLayout.terminalCardOpacity(
-            reduceTransparency: workspace.accessibilityDisplayShouldReduceTransparency,
-            contrast: workspace.accessibilityDisplayShouldIncreaseContrast ? .increased : .standard)
-        expect(abs(pixel.alphaComponent - expected) < 0.01, "卡片材质实际绘制一次主题底色")
-        expect((0.5..<0.7).contains(ShellLayout.terminalCardOpacity(reduceTransparency: false, contrast: .standard)),
-               "面板保留足够的透色比例以显示整窗渐变")
-        expect(ShellLayout.terminalCardOpacity(reduceTransparency: true, contrast: .standard) == 1 &&
-               ShellLayout.terminalCardOpacity(reduceTransparency: false, contrast: .increased) == 1,
-               "减少透明度和增强对比度均使用实色阅读底板")
+        for isDark in [false, true] {
+            let chrome = WindowChrome.workspace(isDark: isDark)
+            let fill = TerminalCardFill(color: chrome.readingBackground).frame(width: 16, height: 16)
+            let image = ImageRenderer(content: fill).cgImage!
+            let pixel = NSBitmapImageRep(cgImage: image).colorAt(x: 8, y: 8)!
+            SidebarAppearanceTests.expect(pixel.alphaComponent == 1, "阅读区始终不透明")
+        }
     }
 
     @MainActor static func checkSplitShade() {
@@ -197,20 +192,24 @@ import SwiftUI
         return bitmap.colorAt(x: px, y: py)!.usingColorSpace(.sRGB)!
     }
 
-    @MainActor static func checkSidebarSeam(in root: NSView, split: NSSplitView) {
+    @MainActor static func checkSidebarSeam(in root: NSView, split: NSSplitView, chrome: WindowChrome) {
         let sidebar = split.arrangedSubviews[0]
         let edge = sidebar.convert(sidebar.bounds, to: root).maxX
         let bitmap = root.bitmapImageRepForCachingDisplay(in: root.bounds)!
         root.cacheDisplay(in: root.bounds, to: bitmap)
-        let x = Int((edge - root.bounds.minX) * CGFloat(bitmap.pixelsWide) / root.bounds.width)
-        for y in [bitmap.pixelsHigh / 4, bitmap.pixelsHigh * 3 / 4] {
-            let left = bitmap.colorAt(x: x - 2, y: y)!.usingColorSpace(.sRGB)!
-            let right = bitmap.colorAt(x: x + 2, y: y)!.usingColorSpace(.sRGB)!
-            expect(left.alphaComponent > 0.99 && right.alphaComponent > 0.99
-                   && abs(left.redComponent - right.redComponent) < 0.01
-                   && abs(left.greenComponent - right.greenComponent) < 0.01
-                   && abs(left.blueComponent - right.blueComponent) < 0.01,
-                   "导航与终端之间的渐变应连续，交界处不应压暗")
+        let x = Int(((edge - root.bounds.minX) * CGFloat(bitmap.pixelsWide) / root.bounds.width).rounded())
+        let left = NSColor(chrome.sidebarBackground).usingColorSpace(bitmap.colorSpace)!
+        let right = NSColor(chrome.background).usingColorSpace(bitmap.colorSpace)!
+        for y in [2, bitmap.pixelsHigh / 4, bitmap.pixelsHigh * 3 / 4, bitmap.pixelsHigh - 3] {
+            for dx in -3...2 {
+                let expected = dx < 0 ? left : right
+                let pixel = bitmap.colorAt(x: x + dx, y: y)!
+                SidebarAppearanceTests.expect(pixel.alphaComponent == 1
+                    && abs(pixel.redComponent - expected.redComponent) < 0.006
+                    && abs(pixel.greenComponent - expected.greenComponent) < 0.006
+                    && abs(pixel.blueComponent - expected.blueComponent) < 0.006,
+                    "纯色交界两侧无竖线、阴影或漏底，dx=\(dx), y=\(y), actual=\(pixel), expected=\(expected)")
+            }
         }
     }
 

@@ -97,7 +97,7 @@ final class NativeSidebarSplitController<Sidebar: View, Detail: View>: NSSplitVi
         nativeSplit.drawsDividerBelowTitlebar = isTrailing
         nativeSplit.onResetWidth = { [weak self] in self?.restoreDefaultWidth() }
         splitView = nativeSplit
-        // 原生 sidebar 项会在内容下面另铺系统材质；工作区导航需要直接透出窗口渐变。
+        // 原生 sidebar 项会在内容下面另铺系统材质；工作区导航自行铺主题纯色。
         let sidebarItem = usesSystemSidebarMaterial && !isTrailing
             ? NSSplitViewItem(sidebarWithViewController: sidebarHost) : NSSplitViewItem(viewController: sidebarHost)
         if !isTrailing { addSplitViewItem(sidebarItem) }

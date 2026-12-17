@@ -220,8 +220,8 @@ private final class PinnedLocationDragPreview: NSView {
     var removing = false { didSet { if oldValue != removing { needsDisplay = true } } }
 
     override func draw(_ dirtyRect: NSRect) {
-        let foreground = NSColor(removing ? chrome.accent : chrome.text)
-        let secondary = NSColor(removing ? chrome.accent : chrome.secondary)
+        let foreground = NSColor(removing ? chrome.secondarySelectionIcon : chrome.text)
+        let secondary = NSColor(removing ? chrome.secondarySelectionSecondary : chrome.secondary)
         NSColor(removing ? chrome.accentFill : chrome.background).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: 4, yRadius: 4).fill()
         let paragraph = NSMutableParagraphStyle()

@@ -6,6 +6,7 @@ struct RootView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var window: WindowState
     @ObservedObject private var appearanceDriver = AppearanceDriver.shared
+    @ObservedObject private var themePreferences = TerminalThemePreferences.shared
     @AppStorage(AppShortcuts.revisionKey) private var shortcutsRevision = 0
     @AppStorage(TerminalAppearance.storageKey) private var appearanceRaw = TerminalAppearance.system.rawValue
     @AppStorage(SidebarLayout.widthKey) private var sidebarWidth: Double = SidebarLayout.defaultWidth
@@ -41,6 +42,7 @@ struct RootView: View {
 
     var body: some View {
         let _ = shortcutsRevision
+        let _ = themePreferences.revision
         GeometryReader { geometry in
             let collapsed = sidebarIsCollapsed(totalWidth: geometry.size.width)
             let shownSidebarWidth = sidebarDisplayWidth(totalWidth: geometry.size.width)
@@ -64,6 +66,8 @@ struct RootView: View {
                             .accessibilityHidden(true)
                         sidebar
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .background(sidebarChrome.sidebarBackground)
                     .clipped()
                     .scrollIndicators(.never)
                     .environment(\.windowChrome, sidebarChrome)
@@ -73,6 +77,7 @@ struct RootView: View {
 
                 } detail: {
                     workspaceWithTools
+                        .background(chrome.readingBackground)
                         .environment(\.workspaceTitlebarLeadingInset, collapsed ? 132 : 0)
                         .ignoresSafeArea(edges: .top)
                         .scrollIndicators(.never)
@@ -96,16 +101,7 @@ struct RootView: View {
         .ignoresSafeArea(edges: .top)
         .frame(minWidth: MainWindowFrame.minimumSize.width, minHeight: MainWindowFrame.minimumSize.height)
         .background {
-            ShellBackdrop(
-                isTransparent: appearanceDriver.isShellTransparent,
-                isDark: appearanceDriver.isDark,
-                usesTerminalBackground: true,
-                showsTerminalCards: true,
-                chrome: chrome
-            )
-            .overlay(TerminalCardFill(color: chrome.readingBackground))
-            .ignoresSafeArea()
-            .accessibilityHidden(true)
+            WorkspaceBackdrop(chrome: chrome)
         }
         .background(ScrollBarAccessibilitySuppressor())
         .onChange(of: appearanceRaw) { _, _ in
@@ -306,7 +302,7 @@ struct RootView: View {
                 }
             }
         }
-        .overlay(blockFill(block))
+        .background(blockFill(block))
         .padding(.horizontal, SidebarLayout.rowInset)
         .background(SidebarBlockAnchor(block: block, relay: dropRelay))
     }
@@ -491,7 +487,7 @@ struct RootView: View {
                         .font(.system(size: 15)).frame(width: 20)
                         .accessibilityHidden(true)
                 } else if tab.hasTerminal {
-                    TerminalProgramIcon(tab: tab).environment(\.windowChrome, rowChrome)
+                    TerminalProgramIcon(tab: tab, isSelected: selected).environment(\.windowChrome, rowChrome)
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     if renamingPanelID == row.panelID {
@@ -565,7 +561,7 @@ struct RootView: View {
         let rowChrome = sidebarChrome.sessionRowChrome(isSelected: isSelected,
             isActive: controlActiveState != .inactive)
         return HStack(spacing: 9) {
-            if tab.hasTerminal { TerminalProgramIcon(tab: tab).environment(\.windowChrome, rowChrome) }
+            if tab.hasTerminal { TerminalProgramIcon(tab: tab, isSelected: isSelected).environment(\.windowChrome, rowChrome) }
             VStack(alignment: .leading, spacing: 3) {
                 Text(verbatim: numberedSessionTitle(tab))
                     .font(.system(size: 14, weight: isSelected ? .semibold : .regular))
@@ -717,7 +713,7 @@ struct RootView: View {
             if selected {
                 return sidebarChrome.sessionSelection(isActive: controlActiveState != .inactive)
             }
-            return sidebarChrome.accent.opacity(0.28)
+            return sidebarChrome.hoverFill
         }
         if selected {
             return sidebarChrome.sessionSelection(isActive: controlActiveState != .inactive)
@@ -752,7 +748,7 @@ struct RootView: View {
     }
 }
 
-/// 顶部主导航行（终端 / 文件 / 命令），采用次级饱满柔色块与零描边悬停态。
+/// 顶部主导航行（终端 / 文件 / 命令），选中时使用柔色底和主题色文字。
 private struct SidebarNavigationRow: View {
     let title: LocalizedStringKey
     let symbol: String
@@ -764,10 +760,10 @@ private struct SidebarNavigationRow: View {
 
     var body: some View {
         let isActive = controlActiveState != .inactive
-        let rowChrome = chrome.secondaryRowChrome(isSelected: isSelected, isActive: isActive)
+        let rowChrome = chrome.categoryRowChrome(isSelected: isSelected, isActive: isActive)
         Button(action: action) {
             HStack(spacing: 10) {
-                Image(systemName: symbol).font(.system(size: 16)).frame(width: 20)
+                Image(systemName: symbol).font(.system(size: 16, weight: isSelected ? .semibold : .regular)).frame(width: 20)
                     .foregroundStyle(isSelected ? rowChrome.text : chrome.secondary)
                 Text(title).font(.system(size: 14, weight: isSelected ? .semibold : .regular))
                 Spacer()
@@ -776,7 +772,7 @@ private struct SidebarNavigationRow: View {
             .padding(.horizontal, 12).frame(height: 40)
             .background(
                 RoundedRectangle(cornerRadius: Theme.Radius.control)
-                    .fill(isSelected ? chrome.secondarySelection(isActive: isActive)
+                    .fill(isSelected ? chrome.categorySelection(isActive: isActive)
                           : (isHovered ? chrome.hoverFill : Color.clear))
             )
             .contentShape(Rectangle())

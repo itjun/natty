@@ -3,7 +3,7 @@ import GhosttyTerminal
 import SwiftUI
 
 extension WindowChrome {
-    /// 工作区与设置沿用聚焦终端的底色和整窗渐变。
+    /// 工作区与设置沿用聚焦终端的纯色底板。
     @MainActor static func workspace(isDark: Bool) -> WindowChrome {
         TerminalThemePreferences.selected(isDark: isDark).palette.workspaceChrome
     }
@@ -39,28 +39,6 @@ struct TerminalThemeColors: Equatable {
         }
     }
 
-    /// 窗口底层渐变取当前主题的蓝、紫、青槽位。
-    var gradientColors: [RGBColor] {
-        let base = RGBColor(ghosttyHex: background)!
-        func tint(_ index: Int, amount: Double) -> RGBColor {
-            let accent = RGBColor(ghosttyHex: ansi[index])!
-            return base.mixed(with: accent, amount: amount)
-        }
-        return [tint(4, amount: isDark ? 0.55 : 0.30),
-                tint(5, amount: isDark ? 0.35 : 0.18),
-                tint(5, amount: isDark ? 0.65 : 0.35),
-                tint(6, amount: isDark ? 0.55 : 0.30)]
-    }
-
-    /// 模拟整窗左上角渐变与 58% 终端卡片叠层后的实际渲染底板。
-    var effectiveBackdrop: RGBColor {
-        let base = RGBColor(ghosttyHex: background)!
-        let ansi4 = RGBColor(ghosttyHex: ansi[4])!
-        let grad0 = base.mixed(with: ansi4, amount: isDark ? 0.55 : 0.30)
-        let under = base.mixed(with: grad0, amount: isDark ? 0.45 : 0.80)
-        return under.mixed(with: base, amount: 0.58)
-    }
-
     /// 优先取 ANSI 4 作为主题种子色；低饱和槽位时回退首个高饱和 ANSI 色。
     var themeSeed: (color: RGBColor, isChromatic: Bool) {
         let primary = RGBColor(ghosttyHex: ansi[4])!
@@ -76,293 +54,115 @@ struct TerminalThemeColors: Equatable {
         return (primary, false)
     }
 
-    private struct SelectionTokens {
-        let seed: RGBColor
-        let primaryFill: RGBColor
-        let primaryText: RGBColor
-        let primarySecondary: RGBColor
-        let secondaryFill: RGBColor
-        let secondaryText: RGBColor
-        let secondarySecondary: RGBColor
-        let inactiveFill: RGBColor
-        let inactiveText: RGBColor
-        let inactiveSecondary: RGBColor
-        let hoverFill: RGBColor
-        let trackFill: RGBColor
-    }
+    var workspaceChrome: WindowChrome { paneChrome }
 
-    /// 基于真实底色与渐变叠层底板推导四级无描边纯色块与配套文字。
-    private func selectionTokens(base: RGBColor, backdrop: RGBColor) -> SelectionTokens {
-        let black = RGBColor(red: 0, green: 0, blue: 0)
-        let white = RGBColor(red: 1, green: 1, blue: 1)
-        let target = black.contrastRatio(with: base) > white.contrastRatio(with: base) ? black : white
-        let themeText = RGBColor(ghosttyHex: foreground)!
-        let (seed, isChromatic) = themeSeed
-        func bestText(on surface: RGBColor) -> RGBColor {
-            black.contrastRatio(with: surface) >= white.contrastRatio(with: surface) ? black : white
-        }
+    func applicationChrome() -> WindowChrome { paneChrome }
 
-        // 1. 主选中实心色块（强焦点区）
-        var primaryFill: RGBColor
-        var primaryText: RGBColor
-        if isChromatic {
-            let hsv = seed.hsv
-            let saturation = max(hsv.saturation, 0.50)
-            let value = isDark
-                ? min(max(hsv.value, 0.58), 0.70)
-                : min(max(hsv.value, 0.68), 0.76)
-            var candidate = RGBColor(hue: hsv.hue, saturation: saturation, value: value)
-            var darkSteps = 0
-            while white.contrastRatio(with: candidate) < 4.6 && darkSteps < 60 {
-                candidate = candidate.mixed(with: black, amount: 0.05)
-                darkSteps += 1
-            }
-            if candidate.contrastRatio(with: base) >= 2.2 && candidate.contrastRatio(with: backdrop) >= 1.85 {
-                primaryFill = candidate
-                primaryText = white
-            } else {
-                var pushed = seed
-                var pushSteps = 0
-                while (pushed.contrastRatio(with: base) < 2.6 || pushed.contrastRatio(with: backdrop) < 2.1) && pushSteps < 60 {
-                    pushed = pushed.mixed(with: target, amount: 0.06)
-                    pushSteps += 1
-                }
-                primaryFill = pushed
-                primaryText = bestText(on: primaryFill)
-            }
-        } else {
-            var pushed = base
-            var pushSteps = 0
-            while (pushed.contrastRatio(with: base) < 3.0 || pushed.contrastRatio(with: backdrop) < 2.4) && pushSteps < 60 {
-                pushed = pushed.mixed(with: target, amount: 0.06)
-                pushSteps += 1
-            }
-            primaryFill = pushed
-            primaryText = bestText(on: primaryFill)
-        }
-        var primaryFallbackSteps = 0
-        while (primaryFill.contrastRatio(with: base) < 2.0 || primaryFill.contrastRatio(with: backdrop) < 1.7) && primaryFallbackSteps < 60 {
-            primaryFill = primaryFill.mixed(with: target, amount: 0.06)
-            primaryFallbackSteps += 1
-        }
-        if primaryText.contrastRatio(with: primaryFill) < 4.5 {
-            primaryText = bestText(on: primaryFill)
-        }
-        let primarySecondary = RGBColor.ensureContrast(
-            primaryText.mixed(with: primaryFill, amount: 0.16),
-            against: primaryFill, toward: primaryText, minimum: 4.5
-        )
-
-        // 2. 次级饱满柔色块（顶栏导航、右侧命令栏、命令/文件列表、主机选择器）
-        let vivid: RGBColor
-        if isChromatic {
-            let hsv = seed.hsv
-            vivid = RGBColor(
-                hue: hsv.hue,
-                saturation: max(hsv.saturation, isDark ? 0.52 : 0.58),
-                value: max(hsv.value, isDark ? 0.82 : 0.88)
-            )
-        } else {
-            vivid = target
-        }
-        let initialSoftAmount = isChromatic ? (isDark ? 0.44 : 0.34) : (isDark ? 0.28 : 0.22)
-        var softFill = base.mixed(with: vivid, amount: initialSoftAmount)
-        let targetSoftBase = isDark ? 1.95 : 1.62
-        let targetSoftBackdrop = isDark ? 1.65 : 1.42
-        var softSteps = 0
-        while (softFill.contrastRatio(with: base) < targetSoftBase || softFill.contrastRatio(with: backdrop) < targetSoftBackdrop) && softSteps < 25 {
-            if isChromatic {
-                var hsv = softFill.hsv
-                if isDark {
-                    if hsv.value < 0.98 {
-                        hsv.value = min(1.0, hsv.value + 0.035)
-                        hsv.saturation = max(hsv.saturation, 0.35)
-                        softFill = RGBColor(hue: hsv.hue, saturation: hsv.saturation, value: hsv.value)
-                    } else {
-                        softFill = softFill.mixed(with: target, amount: 0.06)
-                    }
-                } else {
-                    if hsv.value > 0.22 {
-                        hsv.value = max(0.18, hsv.value - 0.035)
-                        hsv.saturation = max(hsv.saturation, 0.40)
-                        softFill = RGBColor(hue: hsv.hue, saturation: hsv.saturation, value: hsv.value)
-                    } else {
-                        softFill = softFill.mixed(with: target, amount: 0.06)
-                    }
-                }
-            } else {
-                softFill = softFill.mixed(with: target, amount: 0.06)
-            }
-            softSteps += 1
-        }
-        var softFallbackSteps = 0
-        while (softFill.contrastRatio(with: base) < 1.80 || softFill.contrastRatio(with: backdrop) < 1.55) && softFallbackSteps < 50 {
-            softFill = softFill.mixed(with: target, amount: 0.06)
-            softFallbackSteps += 1
-        }
-        let softTarget = bestText(on: softFill)
-        let softTinted = isChromatic ? softTarget.mixed(with: seed, amount: 0.20) : softTarget
-        var secondaryText = RGBColor.ensureContrast(softTinted, against: softFill, toward: softTarget, minimum: 5.5)
-        if secondaryText.contrastRatio(with: softFill) < 4.5 {
-            secondaryText = softTarget
-        }
-        let secondarySecondary = RGBColor.ensureContrast(
-            secondaryText.mixed(with: softFill, amount: 0.20),
-            against: softFill, toward: softTarget, minimum: 4.5
-        )
-
-        // 3. 失焦主题柔色块（失焦时保留主题色相，不退化为纯灰）
-        var inactiveFill = base.mixed(with: softFill, amount: 0.58)
-        let minInactiveBase = isDark ? 1.32 : 1.20
-        var inactiveSteps = 0
-        while inactiveFill.contrastRatio(with: base) < minInactiveBase && inactiveSteps < 40 {
-            if inactiveSteps < 10 && softFill.contrastRatio(with: base) > inactiveFill.contrastRatio(with: base) {
-                inactiveFill = inactiveFill.mixed(with: softFill, amount: 0.12)
-            } else {
-                inactiveFill = inactiveFill.mixed(with: target, amount: 0.05)
-            }
-            inactiveSteps += 1
-        }
-        let inactiveTarget = bestText(on: inactiveFill)
-        let inactiveText = RGBColor.ensureContrast(themeText, against: inactiveFill, toward: inactiveTarget, minimum: 4.5)
-        let inactiveSecondary = RGBColor.ensureContrast(
-            inactiveText.mixed(with: inactiveFill, amount: 0.22),
-            against: inactiveFill, toward: inactiveTarget, minimum: 4.5
-        )
-
-        // 4. 悬停色块与凹槽轨道（轻于失焦选中，但仍保留主题色相）
-        let hoverFill = base.mixed(with: softFill, amount: isDark ? 0.30 : 0.24)
-        let trackFill = base.mixed(with: softFill, amount: isDark ? 0.38 : 0.30)
-
-        return SelectionTokens(
-            seed: seed,
-            primaryFill: primaryFill,
-            primaryText: primaryText,
-            primarySecondary: primarySecondary,
-            secondaryFill: softFill,
-            secondaryText: secondaryText,
-            secondarySecondary: secondarySecondary,
-            inactiveFill: inactiveFill,
-            inactiveText: inactiveText,
-            inactiveSecondary: inactiveSecondary,
-            hoverFill: hoverFill,
-            trackFill: trackFill
-        )
-    }
-
-    /// 主题卡片和实际工作区都用同一套终端底色与外框渐变。
-    var workspaceChrome: WindowChrome {
-        var chrome = paneChrome
-        chrome.gradientColors = gradientColors.map(\.color)
-        return chrome
-    }
-
-    /// 标题、侧栏、搜索和命令栏保留终端原色，并按真实底板动态推导四级纯色块。
+    /// B2 阅读区保留原色，左右侧栏分别混入少量主题色。
     var paneChrome: WindowChrome {
-        var chrome = applicationChrome()
         let base = RGBColor(ghosttyHex: background)!
         let themeText = RGBColor(ghosttyHex: foreground)!
         let black = RGBColor(red: 0, green: 0, blue: 0)
         let white = RGBColor(red: 1, green: 1, blue: 1)
-        let contrastTarget = black.contrastRatio(with: base) > white.contrastRatio(with: base) ? black : white
-        let tokens = selectionTokens(base: base, backdrop: effectiveBackdrop)
-        let text = RGBColor.ensureContrast(
-            RGBColor.ensureContrast(themeText, against: base, toward: contrastTarget, minimum: 4.5),
-            against: tokens.hoverFill, toward: contrastTarget, minimum: 4.5
-        )
-        chrome.background = base.color
-        chrome.sidebarBackground = base.color
-        chrome.panelHeader = base.color
-        chrome.text = text.color
-        chrome.secondary = RGBColor.ensureContrast(text.mixed(with: base, amount: 0.35),
-                                                   against: base, toward: contrastTarget, minimum: 4.5).color
-        chrome.tertiary = chrome.secondary
-        chrome.elevated = tokens.hoverFill.color
-        chrome.trackFill = tokens.trackFill.color
-        chrome.hairline = base.mixed(with: text, amount: 0.15).color
-        chrome.lineStrong = text.color
-        chrome.accent = RGBColor.ensureContrast(tokens.seed, against: base, toward: contrastTarget, minimum: 4.5).color
-        chrome.accentFill = tokens.secondaryFill.color
-        chrome.selectionText = tokens.secondaryText.color
-        chrome.selection = tokens.secondaryFill.color
-        chrome.accentHover = chrome.accent.opacity(0.88)
-        chrome.accentActive = chrome.accent.opacity(0.76)
-        chrome.focus = chrome.accent
-        chrome.danger = RGBColor.ensureContrast(RGBColor(ghosttyHex: ansi[1])!, against: base, toward: contrastTarget, minimum: 4.5).color
-        chrome.warning = RGBColor.ensureContrast(RGBColor(ghosttyHex: ansi[3])!, against: base, toward: contrastTarget, minimum: 4.5).color
-        chrome.success = RGBColor.ensureContrast(RGBColor(ghosttyHex: ansi[2])!, against: base, toward: contrastTarget, minimum: 4.5).color
-        chrome.primarySelectionFill = tokens.primaryFill.color
-        chrome.primarySelectionText = tokens.primaryText.color
-        chrome.primarySelectionSecondary = tokens.primarySecondary.color
-        chrome.secondarySelectionFill = tokens.secondaryFill.color
-        chrome.secondarySelectionText = tokens.secondaryText.color
-        chrome.secondarySelectionSecondary = tokens.secondarySecondary.color
-        chrome.inactiveSelectionFill = tokens.inactiveFill.color
-        chrome.inactiveSelectionText = tokens.inactiveText.color
-        chrome.inactiveSelectionSecondary = tokens.inactiveSecondary.color
-        return chrome
-    }
+        func bestText(on surface: RGBColor) -> RGBColor {
+            black.contrastRatio(with: surface) > white.contrastRatio(with: surface) ? black : white
+        }
 
-    /// 正文保留主题色；导航与控件向中性色收敛，强饱和主题仍有清晰层次。
-    func applicationChrome() -> WindowChrome {
+        let isDark = self.isDark
+        let (seed, isChromatic) = themeSeed
+        let target = bestText(on: base)
+        let sideBase = base.mixed(with: seed.mixed(with: target, amount: 0.35), amount: isDark ? 0.065 : 0.045)
+        let rightSideBase = base.mixed(with: seed.mixed(with: target, amount: 0.45), amount: isDark ? 0.045 : 0.03)
+        let sideTarget = bestText(on: sideBase)
+        let hover = sideBase.mixed(with: sideTarget, amount: isDark ? 0.055 : 0.04)
+        let track = base.mixed(with: target, amount: isDark ? 0.08 : 0.05)
+
+        let hsv = seed.hsv
+        let cleanHue = isChromatic
+            ? RGBColor(hue: hsv.hue, saturation: min(0.85, max(hsv.saturation, isDark ? 0.52 : 0.62)),
+                       value: max(hsv.value, isDark ? 0.86 : 0.88))
+            : sideTarget
+        let accentInk = isChromatic
+            ? RGBColor.ensureContrast(
+                RGBColor(hue: hsv.hue, saturation: min(0.92, max(hsv.saturation, 0.65)), value: isDark ? 0.94 : 0.56),
+                against: sideBase, toward: sideTarget, minimum: 5.2)
+            : sideTarget
+
+        // T1 从最轻的一档往上算。只在层次不足时微调，避免淡色突然变成重色块。
+        func tint(on surface: RGBColor, amount: Double, minimum: Double) -> RGBColor {
+            let tint = surface.mixed(with: cleanHue, amount: amount)
+            if tint.contrastRatio(with: surface) >= minimum { return tint }
+            var low = 0.0
+            var high = 1.0
+            for _ in 0..<12 {
+                let mid = (low + high) / 2
+                let fill = tint.mixed(with: sideTarget, amount: mid)
+                if fill.contrastRatio(with: surface) >= minimum { high = mid } else { low = mid }
+            }
+            return tint.mixed(with: sideTarget, amount: high)
+        }
+        let tertiary = tint(on: rightSideBase, amount: isDark ? 0.11 : 0.075, minimum: isDark ? 1.12 : 1.07)
+        let secondary = tint(on: sideBase, amount: isDark ? 0.16 : 0.11,
+                             minimum: max(isDark ? 1.18 : 1.10, hover.contrastRatio(with: sideBase) * 1.01))
+        let primary = tint(on: sideBase, amount: isDark ? 0.30 : 0.22,
+                           minimum: max(isDark ? 1.42 : 1.24, secondary.contrastRatio(with: sideBase) * 1.12))
+        let inactive = rightSideBase.mixed(with: tertiary, amount: 0.68)
+
+        func ink(_ color: RGBColor, on fill: RGBColor, minimum: Double = 4.5) -> RGBColor {
+            RGBColor.ensureContrast(color, against: fill, toward: bestText(on: fill), minimum: minimum)
+        }
+        func subtitle(_ text: RGBColor, on fill: RGBColor, amount: Double) -> Color {
+            ink(text.mixed(with: fill, amount: amount), on: fill).color
+        }
+        let primaryText = ink(accentInk, on: primary, minimum: 5)
+        let secondaryText = ink(themeText, on: secondary, minimum: 4.8)
+        let tertiaryText = ink(themeText, on: tertiary)
+        let inactiveText = ink(themeText, on: inactive)
+        let secondaryIcon = ink(accentInk, on: secondary)
+        func readable(_ color: RGBColor) -> RGBColor {
+            [base, sideBase, rightSideBase, hover].reduce(color) {
+                RGBColor.ensureContrast($0, against: $1, toward: target, minimum: 4.5)
+            }
+        }
+        let text = readable(themeText)
         var chrome = WindowChrome(isDark: isDark)
         chrome.isThemeTinted = true
-        let base = RGBColor(ghosttyHex: background)!
-        let neutral = RGBColor(ghosttyHex: isDark ? "18191C" : "F7F7F9")!
-        let surface = base.mixed(with: neutral, amount: isDark ? 0.18 : 0.72)
-        let sidebar = base.mixed(with: neutral, amount: isDark ? 0.30 : 0.82)
-        let black = RGBColor(red: 0, green: 0, blue: 0)
-        let white = RGBColor(red: 1, green: 1, blue: 1)
-        let target = black.contrastRatio(with: surface) > white.contrastRatio(with: surface) ? black : white
-        let tokens = selectionTokens(base: base, backdrop: effectiveBackdrop)
-        func readable(_ color: RGBColor, minimum: Double = 4.5) -> RGBColor {
-            var result = RGBColor.ensureContrast(color, against: surface, toward: target, minimum: minimum)
-            result = RGBColor.ensureContrast(result, against: sidebar, toward: target, minimum: minimum)
-            return result
-        }
-        let accent = readable(tokens.seed)
-        // 外壳悬停/凹槽轻微靠向次级柔色块；混太重会和正文底板拉开，单一文字色无法两边都够对比。
-        let elevated = sidebar.mixed(with: tokens.secondaryFill, amount: isDark ? 0.20 : 0.14)
-        let track = sidebar.mixed(with: tokens.secondaryFill, amount: isDark ? 0.26 : 0.18)
-        let selection = sidebar.mixed(with: accent, amount: isDark ? 0.18 : 0.12)
-        func readableOnControls(_ color: RGBColor) -> RGBColor {
-            var result = readable(color)
-            for background in [elevated, selection] {
-                let toward = black.contrastRatio(with: background) > white.contrastRatio(with: background) ? black : white
-                result = RGBColor.ensureContrast(result, against: background, toward: toward, minimum: 4.5)
-            }
-            return result
-        }
-        let text = readableOnControls(RGBColor(ghosttyHex: foreground)!)
-        chrome.background = surface.color
-        chrome.sidebarBackground = sidebar.color
-        chrome.panelHeader = sidebar.color
+        chrome.background = base.color
+        chrome.sidebarBackground = sideBase.color
+        chrome.auxiliarySidebarBackground = rightSideBase.color
+        chrome.panelHeader = base.color
         chrome.text = text.color
-        chrome.secondary = readableOnControls(text.mixed(with: surface, amount: 0.32)).color
+        chrome.secondary = readable(text.mixed(with: base, amount: 0.35)).color
         chrome.tertiary = chrome.secondary
-        chrome.elevated = elevated.color
+        chrome.elevated = hover.color
         chrome.trackFill = track.color
-        chrome.hairline = sidebar.mixed(with: text, amount: 0.18).color
-        chrome.accent = accent.color
-        chrome.accentFill = selection.color
-        chrome.selectionText = text.color
-        chrome.selection = chrome.accentFill
+        chrome.trackText = ink(text, on: track).color
+        chrome.hairline = base.mixed(with: text, amount: 0.15).color
+        chrome.lineStrong = text.color
+        chrome.accent = readable(seed).color
+        chrome.accentFill = secondary.color
+        chrome.selectionText = secondaryText.color
+        chrome.selection = secondary.color
         chrome.accentHover = chrome.accent.opacity(0.88)
         chrome.accentActive = chrome.accent.opacity(0.76)
         chrome.focus = chrome.accent
-        chrome.lineStrong = text.color
         chrome.danger = readable(RGBColor(ghosttyHex: ansi[1])!).color
         chrome.warning = readable(RGBColor(ghosttyHex: ansi[3])!).color
         chrome.success = readable(RGBColor(ghosttyHex: ansi[2])!).color
-        chrome.primarySelectionFill = tokens.primaryFill.color
-        chrome.primarySelectionText = tokens.primaryText.color
-        chrome.primarySelectionSecondary = tokens.primarySecondary.color
-        chrome.secondarySelectionFill = tokens.secondaryFill.color
-        chrome.secondarySelectionText = tokens.secondaryText.color
-        chrome.secondarySelectionSecondary = tokens.secondarySecondary.color
-        chrome.inactiveSelectionFill = tokens.inactiveFill.color
-        chrome.inactiveSelectionText = tokens.inactiveText.color
-        chrome.inactiveSelectionSecondary = tokens.inactiveSecondary.color
+        chrome.primarySelectionFill = primary.color
+        chrome.primarySelectionText = primaryText.color
+        chrome.primarySelectionSecondary = subtitle(primaryText, on: primary, amount: 0.24)
+        chrome.secondarySelectionFill = secondary.color
+        chrome.secondarySelectionText = secondaryText.color
+        chrome.secondarySelectionSecondary = subtitle(secondaryText, on: secondary, amount: 0.30)
+        chrome.secondarySelectionIcon = secondaryIcon.color
+        chrome.tertiarySelectionFill = tertiary.color
+        chrome.tertiarySelectionText = tertiaryText.color
+        chrome.tertiarySelectionSecondary = subtitle(tertiaryText, on: tertiary, amount: 0.32)
+        chrome.tertiarySelectionIcon = ink(accentInk, on: tertiary).color
+        chrome.inactiveSelectionFill = inactive.color
+        chrome.inactiveSelectionText = inactiveText.color
+        chrome.inactiveSelectionSecondary = subtitle(inactiveText, on: inactive, amount: 0.32)
         return chrome
     }
 }

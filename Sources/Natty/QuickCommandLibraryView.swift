@@ -24,7 +24,7 @@ struct QuickCommandLibraryView: View {
     }
     @State private var error: String?
     @Environment(\.windowChrome) private var chrome
-    @Environment(\.isShellTransparent) private var isShellTransparent
+    @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.workspaceTitlebarLeadingInset) private var titlebarLeadingInset
 
     private var collections: [QuickCommandCollection] { QuickCommandCollection.available(in: store.commands) }
@@ -150,12 +150,11 @@ struct QuickCommandLibraryView: View {
 
     private var detailContent: some View {
         GeometryReader { geometry in
-            let gap = isWorkspace ? CGFloat.zero : 5
-            let availableWidth = max(0, geometry.size.width - gap)
+            let availableWidth = geometry.size.width
             let minimumWidth = min(SheetLayout.commandLibraryPaneMinWidth, availableWidth / 2)
             let listWidth = min(availableWidth - minimumWidth,
                 max(minimumWidth, availableWidth * window.commandLibrarySplitRatio))
-            HStack(spacing: gap) {
+            HStack(spacing: 0) {
                 commandList.frame(width: listWidth)
                 rightPane.frame(width: max(0, availableWidth - listWidth))
             }
@@ -170,7 +169,7 @@ struct QuickCommandLibraryView: View {
                     window.commandLibrarySplitRatio = 0.5
                 })
                 .frame(width: 8)
-                .offset(x: listWidth + gap / 2 - 4)
+                .offset(x: listWidth - 4)
                 .accessibilityLabel(Text("Resize Command Columns"))
                 .help("Drag to resize. Double-click to split equally.")
             }
@@ -191,19 +190,21 @@ struct QuickCommandLibraryView: View {
                 ScrollView(showsIndicators: false) {
                     VStack(alignment: .leading, spacing: Theme.Space.m) {
                         if isCreatingNewDraft {
+                            let isActive = controlActiveState != .inactive
+                            let rowChrome = chrome.auxiliaryRowChrome(isSelected: true, isActive: isActive)
                             HStack(spacing: 6) {
                                 Image(systemName: "plus.circle.fill")
                                     .font(.system(size: 12))
-                                    .foregroundStyle(chrome.secondarySelectionText)
+                                    .foregroundStyle(rowChrome.text)
                                     .accessibilityHidden(true)
                                 Text("Editing New Command")
                                     .font(.system(size: 12, weight: .medium))
-                                    .foregroundStyle(chrome.secondarySelectionText)
+                                    .foregroundStyle(rowChrome.text)
                                 Spacer(minLength: 0)
                             }
                             .padding(.horizontal, 10)
                             .padding(.vertical, 7)
-                            .background(chrome.secondarySelectionFill, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+                            .background(chrome.auxiliarySelection(isActive: isActive), in: RoundedRectangle(cornerRadius: Theme.Radius.control))
                         }
                         if entries.isEmpty {
                             Text(query.isEmpty && collection == .common
@@ -258,7 +259,7 @@ struct QuickCommandLibraryView: View {
                 return .handled
             }
         }
-        .background(isWorkspace ? Color.clear : chrome.background)
+        .background(isWorkspace ? Color.clear : chrome.readingBackground)
         .clipShape(RoundedRectangle(cornerRadius: isWorkspace ? 0 : Theme.Radius.row))
         .modifier(FloatingContentSurface())
     }
@@ -313,7 +314,7 @@ struct QuickCommandLibraryView: View {
                 commandInspector
             }
         }
-        .background(isWorkspace ? Color.clear : chrome.background)
+        .background(isWorkspace ? Color.clear : chrome.readingBackground)
         .clipShape(RoundedRectangle(cornerRadius: isWorkspace ? 0 : Theme.Radius.row))
         .modifier(FloatingContentSurface())
     }
@@ -444,7 +445,7 @@ private struct CommandLibraryRow: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
         let isActive = controlActiveState != .inactive
-        let rowChrome = chrome.secondaryRowChrome(isSelected: isSelected, isActive: isActive)
+        let rowChrome = chrome.auxiliaryRowChrome(isSelected: isSelected, isActive: isActive)
         return Button(action: select) {
             VStack(alignment: .leading, spacing: Theme.Space.xs) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -473,7 +474,7 @@ private struct CommandLibraryRow: View {
                             .lineLimit(1)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
-                            .background(chrome.hoverFill, in: RoundedRectangle(cornerRadius: 4))
+                            .background(isSelected ? Color.clear : chrome.hoverFill, in: RoundedRectangle(cornerRadius: 4))
                     }
                 }
 
@@ -522,7 +523,7 @@ private struct CommandLibraryRow: View {
     }
 
     private func rowFill(isActive: Bool) -> Color {
-        if isSelected { return chrome.secondarySelection(isActive: isActive) }
+        if isSelected { return chrome.auxiliarySelection(isActive: isActive) }
         if isHovered { return chrome.hoverFill }
         return Color.clear
     }
@@ -644,7 +645,7 @@ private struct QuickCommandCollectionRow: View {
             .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
             .contentShape(Rectangle())
             .background(
-                isSelected ? chrome.primarySelection(isActive: isActive)
+                isSelected ? chrome.sessionSelection(isActive: isActive)
                     : (isHovered ? chrome.hoverFill : Color.clear)
             )
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control))

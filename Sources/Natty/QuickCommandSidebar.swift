@@ -102,6 +102,7 @@ struct QuickCommandSidebar: View {
         }
         }
         .foregroundStyle(chrome.text)
+        .background(chrome.auxiliarySidebarBackground)
         .contentShape(Rectangle())
         .onTapGesture(perform: focusTerminal)
         .accessibilityElement(children: .contain)
@@ -187,7 +188,7 @@ struct QuickCommandSidebar: View {
                 .accessibilityIdentifier("quickCommands.copy." + item.id.uuidString)
             }
             .padding(12)
-            .background(chrome.text.opacity(chrome.isDark ? 0.08 : 0.05),
+            .background(chrome.readingBackground,
                         in: RoundedRectangle(cornerRadius: Theme.Radius.control))
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("quickCommands.codeBlock." + tabID.uuidString)
@@ -220,7 +221,7 @@ private struct QuickCommandSidebarRow: View {
 
     var body: some View {
         let isActive = controlActiveState != .inactive
-        let rowChrome = chrome.secondaryRowChrome(isSelected: isSelected, isActive: isActive)
+        let rowChrome = chrome.auxiliaryRowChrome(isSelected: isSelected, isActive: isActive)
         Button(action: select) {
             HStack(alignment: .top, spacing: Theme.Space.s) {
                 Text(verbatim: String(number)).font(Theme.Font.row).monospacedDigit()
@@ -256,7 +257,7 @@ private struct QuickCommandSidebarRow: View {
         }
         .help(item.alias + "\n" + item.command + "\n" + String(localized: "Drag into a terminal to run"))
         .defaultRowSurface(selected: isSelected,
-                           legacyFill: isSelected ? chrome.secondarySelection(isActive: isActive)
+                           legacyFill: isSelected ? chrome.auxiliarySelection(isActive: isActive)
                                : (isHovered ? chrome.hoverFill : .clear))
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
         .onHover { isHovered = $0 }
@@ -290,7 +291,7 @@ struct CommandListRow: View {
     @State private var hovered = false
     var body: some View {
         let isActive = controlActiveState != .inactive
-        let rowChrome = chrome.secondaryRowChrome(isSelected: isSelected, isActive: isActive)
+        let rowChrome = chrome.auxiliaryRowChrome(isSelected: isSelected, isActive: isActive)
         VStack(alignment: .leading, spacing: 0) {
         HStack(spacing: 6) {
             Group {
@@ -318,7 +319,7 @@ struct CommandListRow: View {
         .padding(.vertical, isCompact ? 0 : 10)
         .frame(minHeight: isCompact ? SheetLayout.commandSidebarRowHeight : nil)
         .defaultRowSurface(selected: isSelected,
-                           legacyFill: isSelected ? chrome.secondarySelection(isActive: isActive)
+                           legacyFill: isSelected ? chrome.auxiliarySelection(isActive: isActive)
                                : hovered ? chrome.hoverFill : .clear)
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
         .overlay {
@@ -378,7 +379,6 @@ struct CommandTextField: View {
     var symbol: String?
     var onMoveSelection: ((Int) -> Void)?
     @Environment(\.windowChrome) private var chrome
-    @Environment(\.isShellTransparent) private var isShellTransparent
     var body: some View {
         if symbol == "magnifyingglass" {
             NativeSearchField(text: $text, placeholder: placeholder, identifier: identifier, onMoveSelection: onMoveSelection,

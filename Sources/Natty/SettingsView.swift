@@ -119,7 +119,6 @@ struct SettingsView: View {
     @State private var selectedPage: SettingsPage = .appearance
     @State private var pageContentBounds: [SettingsPage: CGRect] = [:]
     @FocusState private var focusedPage: SettingsPage?
-    @AppStorage(AppTheme.storageKey) private var presetRaw = AppTheme.defaultPreset.rawValue
     @AppStorage(SettingsLayout.sidebarWidthKey) private var savedSidebarWidth: Double = SidebarLayout.defaultWidth
     @AppStorage(TerminalAppearance.storageKey) private var appearanceRaw = TerminalAppearance.system.rawValue
     @AppStorage(TerminalFontSettings.familyKey) private var fontFamily = TerminalDefaults.defaultFontFamily
@@ -207,11 +206,7 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background {
-            ShellBackdrop(isTransparent: isShellTransparent, isDark: appearanceDriver.isDark,
-                          usesTerminalBackground: true, showsTerminalCards: true,
-                          preset: AppThemePreset(rawValue: presetRaw) ?? AppTheme.defaultPreset, chrome: chrome)
-                .ignoresSafeArea()
-                .accessibilityHidden(true)
+            WorkspaceBackdrop(chrome: chrome)
         }
         .background(ScrollBarAccessibilitySuppressor())
 
@@ -273,7 +268,7 @@ struct SettingsView: View {
             ForEach(SettingsPage.allCases) { page in
                 Group {
                     if page == .appearance {
-                        appearancePage
+                        settingsPage(page)
                             .accessibilityElement(children: .contain)
                             .accessibilityIdentifier("settings.content.appearance")
                     } else {
@@ -333,11 +328,9 @@ struct SettingsView: View {
 
     private var appearancePage: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingsCard("Appearance Mode") {
-                appearanceModeControl
-            }
-            .padding(.horizontal, Theme.Space.xl)
-            .padding(.top, Theme.Space.xl)
+            SettingsCard("Appearance Mode") { appearanceModeControl }
+                .padding(.horizontal, Theme.Space.xl)
+                .padding(.top, Theme.Space.xl)
 
             TerminalThemeSettingsPage()
         }
@@ -486,7 +479,7 @@ private struct SettingsNavigationRow: View {
 
     var body: some View {
         let isActive = controlActiveState != .inactive
-        let rowChrome = chrome.sessionRowChrome(isSelected: isSelected, isActive: isActive)
+        let rowChrome = chrome.categoryRowChrome(isSelected: isSelected, isActive: isActive)
         Button(action: action) {
             Text(title)
                 .font(Theme.Font.row.weight(isSelected ? .semibold : .regular))
@@ -497,7 +490,7 @@ private struct SettingsNavigationRow: View {
                 .frame(height: SettingsLayout.navRowHeight)
                 .background(
                     RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                        .fill(isSelected ? chrome.primarySelection(isActive: isActive)
+                        .fill(isSelected ? chrome.categorySelection(isActive: isActive)
                               : (isHovered || isKeyboardFocused ? chrome.hoverFill : Color.clear))
                 )
                 .contentShape(Rectangle())
@@ -518,20 +511,20 @@ private struct AppearanceModeSegment: View {
 
     var body: some View {
         let isActive = controlActiveState != .inactive
-        let rowChrome = chrome.sessionRowChrome(isSelected: isSelected, isActive: isActive)
+        let rowChrome = chrome.categoryRowChrome(isSelected: isSelected, isActive: isActive)
         Button(action: action) {
             HStack(spacing: Theme.Space.xs + 2) {
                 Image(systemName: symbol)
-                    .font(.system(size: 12))
+                    .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
                 Text(title)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
             }
-            .foregroundStyle(isSelected ? rowChrome.text : chrome.text)
+            .foregroundStyle(isSelected ? rowChrome.text : (isHovered ? chrome.text : chrome.trackText))
             .padding(.horizontal, Theme.Space.m)
             .frame(height: SettingsLayout.segmentHeight)
             .background(
                 RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                    .fill(isSelected ? chrome.primarySelection(isActive: isActive)
+                    .fill(isSelected ? chrome.categorySelection(isActive: isActive)
                           : (isHovered ? chrome.hoverFill : Color.clear))
             )
             .contentShape(Rectangle())

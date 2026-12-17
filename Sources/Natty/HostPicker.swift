@@ -263,14 +263,14 @@ struct HostPicker: View {
         let isSelected = isHighlighted || isTicked
         let isActive = controlActiveState != .inactive
         let rowChrome = isTicked
-            ? chrome.sessionRowChrome(isSelected: true, isActive: isActive)
-            : chrome.secondaryRowChrome(isSelected: isHighlighted, isActive: isActive)
+            ? chrome.categoryRowChrome(isSelected: true, isActive: isActive)
+            : chrome.sessionRowChrome(isSelected: isHighlighted, isActive: isActive)
         let openCount = model.openSessionCount(alias: host.alias)
         let browsedDirectory = forFiles ? model.browsedDirectory(for: host.alias, in: window) : nil
         return HStack(spacing: Theme.Space.s) {
             Image(systemName: SidebarConnectionGroup.remote.symbol)
                 .font(.system(size: 22))
-                .foregroundStyle(isSelected ? rowChrome.text : chrome.secondary)
+                .foregroundStyle(isSelected ? rowChrome.accent : chrome.secondary)
                 .frame(width: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(host.alias)
@@ -294,14 +294,12 @@ struct HostPicker: View {
             if forFiles ? browsedDirectory != nil : openCount > 0 {
                 Text(forFiles ? String(localized: "Browsed") : (openCount == 1 ? String(localized: "Open") : String(format: String(localized: "Open ×%lld"), openCount)))
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(isTicked ? chrome.secondarySelectionText
-                                     : (isHighlighted ? chrome.primarySelectionText : chrome.secondarySelectionText))
+                    .foregroundStyle(chrome.auxiliaryRowChrome(isSelected: true, isActive: isActive).text)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 2)
                     .background(
                         RoundedRectangle(cornerRadius: Theme.Radius.tag)
-                            .fill(isTicked ? chrome.secondarySelectionFill
-                                  : (isHighlighted ? chrome.primarySelectionFill : chrome.secondarySelectionFill))
+                            .fill(chrome.auxiliarySelection(isActive: isActive))
                     )
             }
         }
@@ -338,10 +336,10 @@ struct HostPicker: View {
 
     private func rowFill(highlighted: Bool, ticked: Bool) -> Color {
         if ticked {
-            return chrome.primarySelection(isActive: controlActiveState != .inactive)
+            return chrome.categorySelection(isActive: controlActiveState != .inactive)
         }
         if highlighted {
-            return chrome.secondarySelection(isActive: controlActiveState != .inactive)
+            return chrome.sessionSelection(isActive: controlActiveState != .inactive)
         }
         return Color.clear
     }

@@ -164,7 +164,8 @@ import SwiftUI
         alert.cancel()
 
         let transfer = TransferToast.shared.begin("传输提示外观检查", in: owner)
-        await settle()
+        // 等提示条的 0.28 秒淡入结束，再检查实色像素。
+        try await Task.sleep(for: .milliseconds(400))
         let toast = owner.childWindows!.first!
         for dark in [true, false] {
             defaults.set(dark ? "dark" : "light", forKey: TerminalAppearance.storageKey)

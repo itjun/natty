@@ -202,8 +202,6 @@ enum AppTheme {
     static var id: String { AppTheme.stored().rawValue }
 
     struct Colors {
-        let gradient: [String]
-        let glow: String
         let background: String
         let foreground: String
         let secondary: String
@@ -215,7 +213,6 @@ enum AppTheme {
         let ansi: [String]
 
         func color(_ hex: String) -> Color { RGBColor(ghosttyHex: hex)!.color }
-        var gradientColors: [Color] { gradient.map { color($0) } }
     }
 
     /// 聚焦保持实色底板；失焦使用轻微灰阶色差，文字和 ANSI 色保持清晰。
@@ -233,9 +230,7 @@ enum AppTheme {
     static var dark: Colors { AppTheme.colors(isDark: true) }
 
     static func colors(isDark: Bool, preset: AppThemePreset = AppTheme.stored()) -> Colors {
-        let shell = SystemTheme.hex(.windowBackgroundColor, isDark: isDark)
         return Colors(
-            gradient: [shell, shell, shell], glow: shell,
             background: SystemTheme.hex(.textBackgroundColor, isDark: isDark),
             foreground: SystemTheme.hex(.textColor, isDark: isDark),
             secondary: SystemTheme.hex(.secondaryLabelColor, isDark: isDark),
@@ -262,12 +257,10 @@ struct WindowChrome: Equatable {
     let isDark: Bool
     let isSystem: Bool
     var isThemeTinted = false
-    /// 整窗共用一张主题渐变，仅从内部卡片之间的间隙露出。
-    var gradientColors: [Color]?
-    var isGradientEnabled: Bool { gradientColors != nil }
     var readingBackground: Color { background }
     var background: Color
     var sidebarBackground: Color
+    var auxiliarySidebarBackground: Color
     var elevated: Color
     var text: Color
     var secondary: Color
@@ -287,14 +280,21 @@ struct WindowChrome: Equatable {
     var lineStrong: Color
     var primarySelectionFill: Color
     var primarySelectionText: Color
+    var primarySelectionIcon: Color { primarySelectionText }
     var primarySelectionSecondary: Color
     var secondarySelectionFill: Color
     var secondarySelectionText: Color
+    var secondarySelectionIcon: Color
     var secondarySelectionSecondary: Color
+    var tertiarySelectionFill: Color
+    var tertiarySelectionText: Color
+    var tertiarySelectionIcon: Color
+    var tertiarySelectionSecondary: Color
     var inactiveSelectionFill: Color
     var inactiveSelectionText: Color
     var inactiveSelectionSecondary: Color
     var trackFill: Color
+    var trackText: Color
 
     /// 通知保留系统中性底色，浅色下比窗口标题背景更轻，深色下仍有清楚的层次。
     var notificationBackground: Color {
@@ -303,42 +303,42 @@ struct WindowChrome: Equatable {
 
     var hoverFill: Color { elevated }
 
-    func primarySelection(isActive: Bool) -> Color {
-        isActive ? primarySelectionFill : inactiveSelectionFill
-    }
-
-    func secondarySelection(isActive: Bool) -> Color {
-        isActive ? secondarySelectionFill : inactiveSelectionFill
-    }
-
-    func rowSelection(active: Bool) -> Color {
-        secondarySelection(isActive: active)
+    func categorySelection(isActive: Bool) -> Color {
+        isActive ? primarySelectionFill : secondarySelectionFill
     }
 
     func sessionSelection(isActive: Bool) -> Color {
-        primarySelection(isActive: isActive)
+        isActive ? secondarySelectionFill : tertiarySelectionFill
+    }
+
+    func auxiliarySelection(isActive: Bool) -> Color {
+        isActive ? tertiarySelectionFill : inactiveSelectionFill
+    }
+
+    func categoryRowChrome(isSelected: Bool, isActive: Bool) -> WindowChrome {
+        guard isSelected else { return self }
+        return isActive ? selectedRow(text: primarySelectionText, secondary: primarySelectionSecondary)
+            : selectedRow(text: secondarySelectionIcon, secondary: secondarySelectionSecondary)
     }
 
     func sessionRowChrome(isSelected: Bool, isActive: Bool) -> WindowChrome {
         guard isSelected else { return self }
-        var row = self
-        row.text = isActive ? primarySelectionText : inactiveSelectionText
-        row.secondary = isActive ? primarySelectionSecondary : inactiveSelectionSecondary
-        row.tertiary = row.secondary
-        row.accent = row.text
-        row.danger = row.text
-        row.warning = row.text
-        row.success = row.text
-        return row
+        return isActive ? selectedRow(text: secondarySelectionText, secondary: secondarySelectionSecondary, accent: secondarySelectionIcon)
+            : selectedRow(text: tertiarySelectionText, secondary: tertiarySelectionSecondary, accent: tertiarySelectionIcon)
     }
 
-    func secondaryRowChrome(isSelected: Bool, isActive: Bool) -> WindowChrome {
+    func auxiliaryRowChrome(isSelected: Bool, isActive: Bool) -> WindowChrome {
         guard isSelected else { return self }
+        return isActive ? selectedRow(text: tertiarySelectionText, secondary: tertiarySelectionSecondary)
+            : selectedRow(text: inactiveSelectionText, secondary: inactiveSelectionSecondary)
+    }
+
+    private func selectedRow(text: Color, secondary: Color, accent: Color? = nil) -> WindowChrome {
         var row = self
-        row.text = isActive ? secondarySelectionText : inactiveSelectionText
-        row.secondary = isActive ? secondarySelectionSecondary : inactiveSelectionSecondary
+        row.text = text
+        row.secondary = secondary
         row.tertiary = row.secondary
-        row.accent = row.text
+        row.accent = accent ?? row.text
         row.danger = row.text
         row.warning = row.text
         row.success = row.text
@@ -368,6 +368,8 @@ struct WindowChrome: Equatable {
         let readingBackground = SystemTheme.resolved(.textBackgroundColor, isDark: isDark)
         sidebarBackground = Color(nsColor: readingBackground.blended(withFraction: 0.02,
                                                                      of: isDark ? .white : .black)!)
+        auxiliarySidebarBackground = Color(nsColor: readingBackground.blended(withFraction: 0.012,
+                                                                              of: isDark ? .white : .black)!)
         elevated = SystemTheme.color(.controlColor, isDark: isDark)
         text = SystemTheme.color(.labelColor, isDark: isDark)
         secondary = SystemTheme.color(.secondaryLabelColor, isDark: isDark)
@@ -390,11 +392,17 @@ struct WindowChrome: Equatable {
         primarySelectionSecondary = primarySelectionText
         secondarySelectionFill = accentFill
         secondarySelectionText = selectionText
+        secondarySelectionIcon = secondarySelectionText
         secondarySelectionSecondary = secondary
         inactiveSelectionFill = SystemTheme.color(.unemphasizedSelectedContentBackgroundColor, isDark: isDark)
         inactiveSelectionText = SystemTheme.color(.unemphasizedSelectedTextColor, isDark: isDark)
         inactiveSelectionSecondary = inactiveSelectionText
+        tertiarySelectionFill = inactiveSelectionFill
+        tertiarySelectionText = inactiveSelectionText
+        tertiarySelectionIcon = tertiarySelectionText
+        tertiarySelectionSecondary = inactiveSelectionSecondary
         trackFill = elevated
+        trackText = text
 
     }
 
@@ -456,6 +464,10 @@ struct RGBColor {
         while adjusted.contrastRatio(with: background) < minimum && steps < 30 {
             adjusted = adjusted.mixed(with: target, amount: 0.1)
             steps += 1
+        }
+        // 极端底色下，有限次混色后仍可能差一点才达到文字对比度。
+        if adjusted.contrastRatio(with: background) < minimum {
+            return target
         }
         return adjusted
     }

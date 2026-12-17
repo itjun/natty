@@ -473,7 +473,7 @@ struct FileColumnView: View {
         let dropping = dropFolder == entry.path
         let isRowSelected = selected || dropping
         let isActive = controlActiveState != .inactive
-        let rowChrome = chrome.secondaryRowChrome(isSelected: isRowSelected, isActive: isActive)
+        let rowChrome = chrome.auxiliaryRowChrome(isSelected: isRowSelected, isActive: isActive)
         return HStack(spacing: Theme.Space.s) {
             HStack(spacing: Theme.Space.s) {
                 FileIcon(name: entry.name, directory: entry.isDirectory)
@@ -514,7 +514,7 @@ struct FileColumnView: View {
         .accessibilityIdentifier("files.row.\(entry.path)")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .defaultRowSurface(selected: isRowSelected,
-                           legacyFill: isRowSelected ? chrome.secondarySelection(isActive: isActive) : (hovered == entry.path ? chrome.hoverFill : .clear),
+                           legacyFill: isRowSelected ? chrome.auxiliarySelection(isActive: isActive) : (hovered == entry.path ? chrome.hoverFill : .clear),
                            radius: 0, isKeyboardTarget: isKeyboardTarget)
         .overlay(alignment: .bottom) {
             Rectangle().fill(chrome.hairline).frame(height: 0.5)

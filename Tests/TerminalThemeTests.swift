@@ -16,235 +16,7 @@ enum TerminalThemeTests {
         expect(catalog.theme(id: TerminalThemeCatalog.defaultLightID) != nil
                && catalog.theme(id: TerminalThemeCatalog.defaultDarkID) != nil,
                "bundled Ghostty default themes exist for both appearances")
-        let frameBackdrop = ShellBackdropView(frame: CGRect(x: 0, y: 0, width: 64, height: 48))
-        frameBackdrop.usesTerminalBackground = true
-        // AppKit 首次显示后才把子视图的 backing layer 接入根层，离屏渲染也需完成这一步。
-        let frameWindow = NSWindow(contentRect: frameBackdrop.bounds, styleMask: [], backing: .buffered, defer: false)
-        frameWindow.isReleasedWhenClosed = false
-        frameWindow.contentView = frameBackdrop
-        frameWindow.orderFront(nil)
-        FamilyAppearanceTests.drain()
-        frameBackdrop.layoutSubtreeIfNeeded()
-        frameBackdrop.displayIfNeeded()
-        defer { frameWindow.close() }
-        func checkSoftFrame(_ colors: TerminalThemeColors, name: String) {
-            var chrome = colors.paneChrome
-            chrome.gradientColors = colors.gradientColors.map(\.color)
-            frameBackdrop.chrome = chrome
-            frameBackdrop.isDark = !colors.isDark
-            frameBackdrop.isTransparent = true
-            frameBackdrop.applyStyle()
-            let tint = frameBackdrop.subviews.first!.layer!
-            let gradients = tint.sublayers!.compactMap { $0 as? CAGradientLayer }
-            expect(tint.name == "workspace.gradientTint" && tint.allowsGroupOpacity
-                   && tint.opacity > 0 && tint.opacity <= 0.55,
-                   "the complete frame tint is softened once over its solid backing: " + name)
-            expect(gradients.count == 2 && gradients.allSatisfy { $0.opacity == 1 && !$0.isHidden },
-                   "linear and corner colors share one opacity instead of brightening each other: " + name)
-            expect((frameBackdrop.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) == colors.isDark,
-                   "frame material follows the palette brightness rather than a stale appearance: " + name)
-            let base = Natty.RGBColor(ghosttyHex: colors.background)!
-            for source in colors.gradientColors {
-                let composite = base.mixed(with: source, amount: Double(tint.opacity))
-                let sourceChannels = [source.red, source.green, source.blue]
-                let baseChannels = [base.red, base.green, base.blue]
-                let visibleChannels = [composite.red, composite.green, composite.blue]
-                for index in sourceChannels.indices {
-                    let originalDifference = sourceChannels[index] - baseChannels[index]
-                    let visibleDifference = visibleChannels[index] - baseChannels[index]
-                    expect(visibleChannels[index].isFinite && (0...1).contains(visibleChannels[index])
-                           && abs(visibleDifference) <= abs(originalDifference) * 0.55 + 0.000001
-                           && visibleDifference * originalDifference >= 0,
-                           "soft glass reduces color strength while preserving the theme's color direction: " + name)
-                }
-                if source.relativeLuminance > base.relativeLuminance + 0.000001 {
-                    expect(composite.relativeLuminance < source.relativeLuminance,
-                           "bright frame colors no longer retain their previous intensity: " + name)
-                }
-            }
-            let sourceColors = gradients[0].colors as! [CGColor]
-            expect(sourceColors.allSatisfy { $0.alpha == 1 }
-                   && frameBackdrop.layer!.backgroundColor!.alpha == 1 && frameBackdrop.isOpaque,
-                   "soft tint never makes the reading window transparent: " + name)
-        }
-        // 直接采样遮罩，把光源方向和主题自身各颜色的明暗差异分开验证。
-        func checkLightDirection(_ backdrop: ShellBackdropView, name: String) {
-            let tint = backdrop.subviews.first!.layer!
-            guard let mask = tint.mask else {
-                expect(false, "theme frame has a light mask: " + name)
-                return
-            }
-            expect(mask.frame == tint.bounds, "light mask fills the complete frame: " + name)
-            let width = Int(mask.bounds.width), height = Int(mask.bounds.height)
-            let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height,
-                bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-            mask.render(in: NSGraphicsContext(bitmapImageRep: bitmap)!.cgContext)
-            func strength(_ x: Int, _ y: Int) -> CGFloat { bitmap.colorAt(x: x, y: y)!.alphaComponent }
-            let topLeft = strength(2, 2)
-            let topRight = strength(width - 3, 2)
-            let middleLeft = strength(2, height / 2)
-            let bottomLeft = strength(2, height - 3)
-            let bottomMiddle = strength(width / 2, height - 3)
-            let bottomRight = strength(width - 3, height - 3)
-            expect(topLeft > 0.9 && topLeft > topRight && topLeft > middleLeft && topLeft > bottomRight,
-                   "top-left remains the strongest light source: " + name)
-            expect(middleLeft >= bottomLeft && bottomLeft >= bottomMiddle && bottomMiddle >= bottomRight
-                   && topRight >= bottomRight && bottomRight > 0.7,
-                   "light falls off toward the bottom right without a second light along the bottom: " + name)
-            let gradients = tint.sublayers!.compactMap { $0 as? CAGradientLayer }
-            expect(gradients.allSatisfy { $0.startPoint == CGPoint(x: 0, y: 1) && $0.endPoint == CGPoint(x: 1, y: 0) },
-                   "all theme colors follow the same light direction: " + name)
-        }
-        func checkRenderedFrame(name: String) {
-            let root = frameBackdrop.layer!
-            let tint = frameBackdrop.subviews.first!.layer!
-            let sheen = root.sublayers!.first { $0.name == "workspace.gradientSheen" }!
-            let opacity = tint.opacity
-            let isSheenHidden = sheen.isHidden
-            expect(tint.superlayer === root, "rendered fixture includes the native tint layer: " + name)
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            sheen.isHidden = true
-            defer {
-                tint.opacity = opacity
-                sheen.isHidden = isSheenHidden
-                CATransaction.commit()
-            }
-            func samples() -> [NSColor] {
-                let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 64, pixelsHigh: 48,
-                    bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-                    colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-                root.render(in: NSGraphicsContext(bitmapImageRep: bitmap)!.cgContext)
-                return [(2, 2), (32, 2), (61, 2), (2, 24), (61, 24), (2, 45), (32, 45), (61, 45)].map {
-                    bitmap.colorAt(x: $0.0, y: $0.1)!.usingColorSpace(.sRGB)!
-                }
-            }
-            let softened = samples()
-            tint.opacity = 1
-            let original = samples()
-            let base = NSColor(cgColor: root.backgroundColor!)!.usingColorSpace(.sRGB)!
-            func difference(_ color: NSColor) -> Double {
-                abs(color.redComponent - base.redComponent)
-                    + abs(color.greenComponent - base.greenComponent)
-                    + abs(color.blueComponent - base.blueComponent)
-            }
-            expect(original.contains { difference($0) > 0.03 },
-                   "rendered fixture includes visible frame color: " + name)
-            func diagonalSpan(_ samples: [NSColor]) -> CGFloat {
-                let source = samples.first!, farCorner = samples.last!
-                return abs(source.redComponent - farCorner.redComponent)
-                    + abs(source.greenComponent - farCorner.greenComponent)
-                    + abs(source.blueComponent - farCorner.blueComponent)
-            }
-            expect(diagonalSpan(softened) > 0.04 && diagonalSpan(softened) >= diagonalSpan(original) * 0.25,
-                   "theme colors remain distinct along the light axis after softening: " + name)
-            for index in original.indices {
-                let visibleDifference = difference(softened[index])
-                expect(visibleDifference >= difference(original[index]) * 0.22 - 0.01
-                       && visibleDifference >= 0.055,
-                       "window gradient remains visible over the theme base at perimeter sample \(index): " + name)
-                expect(difference(softened[index]) <= difference(original[index]) * 0.60 + 0.025,
-                       "rendered frame and teal corner lose their former color intensity together: " + name)
-                expect(softened[index].alphaComponent == 1,
-                       "rendered glass frame remains opaque over the theme backing: " + name)
-            }
-        }
-        for theme in catalog.themes {
-            let colors = theme.palette
-            expect(colors.ansi.count == 16, "complete ANSI: " + theme.name)
-            let hexes = [colors.background, colors.foreground, colors.cursor, colors.cursorText, colors.selection, colors.selectionText] + colors.ansi
-            expect(hexes.allSatisfy { $0.count == 6 && UInt32($0, radix: 16) != nil }, "complete palette: " + theme.name)
-            expect(theme.configuration.light == theme.configuration.dark, "fixed theme independent of app appearance")
-            let chrome = colors.applicationChrome()
-            func rgb(_ color: NSColor) -> Natty.RGBColor {
-                let value = color.usingColorSpace(.sRGB)!
-                return Natty.RGBColor(red: value.redComponent, green: value.greenComponent, blue: value.blueComponent)
-            }
-            for surface in [chrome.background, chrome.sidebarBackground, chrome.elevated, chrome.accentFill] {
-                expect(rgb(NSColor(chrome.text)).contrastRatio(with: rgb(NSColor(surface))) >= 4.5,
-                       "application text stays readable on every surface: " + theme.name)
-            }
-            expect(chrome.isDark == colors.isDark, "native controls follow theme brightness: " + theme.name)
-            let base = Natty.RGBColor(ghosttyHex: colors.background)!
-            let backdrop = colors.effectiveBackdrop
-            let pane = colors.paneChrome
-            let primaryFill = rgb(NSColor(pane.primarySelectionFill))
-            let primaryText = rgb(NSColor(pane.primarySelectionText))
-            let primarySecondary = rgb(NSColor(pane.primarySelectionSecondary))
-            expect(primaryFill.contrastRatio(with: base) >= 2.0 && primaryFill.contrastRatio(with: backdrop) >= 1.7,
-                   "primary selection fill separates clearly from base and backdrop: " + theme.name)
-            expect(primaryText.contrastRatio(with: primaryFill) >= 4.5
-                   && primarySecondary.contrastRatio(with: primaryFill) >= 4.5,
-                   "primary selection text and subtitle meet WCAG AA: " + theme.name)
-            let activeSessionChrome = pane.sessionRowChrome(isSelected: true, isActive: true)
-            for fg in [activeSessionChrome.text, activeSessionChrome.secondary, activeSessionChrome.accent,
-                       activeSessionChrome.warning, activeSessionChrome.danger, activeSessionChrome.success] {
-                expect(rgb(NSColor(fg)).contrastRatio(with: primaryFill) >= 4.5,
-                       "active session row icons and text stay readable on primary selection: " + theme.name)
-            }
-            let secondaryFill = rgb(NSColor(pane.secondarySelectionFill))
-            let secondaryText = rgb(NSColor(pane.secondarySelectionText))
-            let secondarySecondary = rgb(NSColor(pane.secondarySelectionSecondary))
-            expect(secondaryFill.contrastRatio(with: base) >= 1.50 && secondaryFill.contrastRatio(with: backdrop) >= 1.32,
-                   "secondary soft selection separates clearly from base and backdrop: " + theme.name)
-            expect(secondaryText.contrastRatio(with: secondaryFill) >= 4.5
-                   && secondarySecondary.contrastRatio(with: secondaryFill) >= 4.5,
-                   "secondary selection text and subtitle meet WCAG AA: " + theme.name)
-            let inactiveFill = rgb(NSColor(pane.inactiveSelectionFill))
-            let inactiveText = rgb(NSColor(pane.inactiveSelectionText))
-            let inactiveSecondary = rgb(NSColor(pane.inactiveSelectionSecondary))
-            expect(inactiveFill.contrastRatio(with: base) >= (colors.isDark ? 1.32 : 1.20),
-                   "inactive selection remains distinct from base: " + theme.name)
-            expect(inactiveText.contrastRatio(with: inactiveFill) >= 4.5
-                   && inactiveSecondary.contrastRatio(with: inactiveFill) >= 4.5,
-                   "inactive selection text and subtitle meet WCAG AA: " + theme.name)
-            if colors.themeSeed.isChromatic {
-                expect(inactiveFill.hsv.saturation > 0.03,
-                       "chromatic theme inactive selection retains theme tint instead of pure gray: " + theme.name)
-            }
-            let hoverFill = rgb(NSColor(pane.hoverFill))
-            let trackFill = rgb(NSColor(pane.trackFill))
-            let contrastTarget = Natty.RGBColor(red: 0, green: 0, blue: 0).contrastRatio(with: base)
-                > Natty.RGBColor(red: 1, green: 1, blue: 1).contrastRatio(with: base)
-                ? Natty.RGBColor(red: 0, green: 0, blue: 0) : Natty.RGBColor(red: 1, green: 1, blue: 1)
-            let neutralHover = base.mixed(with: contrastTarget, amount: colors.isDark ? 0.07 : 0.05)
-            expect(hoverFill.contrastRatio(with: base) >= 1.05 && trackFill.contrastRatio(with: base) >= 1.08,
-                   "hover and track fills remain visible against base: " + theme.name)
-            expect(hoverFill.contrastRatio(with: base) <= secondaryFill.contrastRatio(with: base) + 0.02,
-                   "hover stays lighter than secondary selection: " + theme.name)
-            if colors.themeSeed.isChromatic {
-                func hueDistance(_ a: Double, _ b: Double) -> Double {
-                    let delta = abs(a - b)
-                    return min(delta, 1 - delta)
-                }
-                func rgbDelta(_ a: Natty.RGBColor, _ b: Natty.RGBColor) -> Double {
-                    abs(a.red - b.red) + abs(a.green - b.green) + abs(a.blue - b.blue)
-                }
-                let softHue = secondaryFill.hsv.hue
-                // 高饱和底色上，中性提亮仍可能很“艳”；以是否朝次级柔色块靠拢判断主题色相。
-                expect(hueDistance(hoverFill.hsv.hue, softHue) <= hueDistance(neutralHover.hsv.hue, softHue) + 0.002
-                       && rgbDelta(hoverFill, neutralHover) > 0.012,
-                       "chromatic theme hover shifts from neutral wash toward soft selection tint: " + theme.name)
-                expect(hueDistance(trackFill.hsv.hue, softHue) <= hueDistance(neutralHover.hsv.hue, softHue) + 0.002
-                       && rgbDelta(trackFill, neutralHover) > 0.012,
-                       "chromatic theme track shifts from neutral wash toward soft selection tint: " + theme.name)
-            }
-            expect(colors.gradientColors.count == 4, "theme supplies frame and corner colors")
-            checkSoftFrame(colors, name: theme.name)
-            expect(pane.background == base.color && colors.workspaceChrome.sidebarBackground == base.color,
-                   "terminal and sidebar use the same theme base: " + theme.name)
-        }
-        for isDark in [false, true] {
-            let defaultTheme = TerminalThemePreferences.defaultTheme(isDark: isDark)
-            checkSoftFrame(defaultTheme.palette, name: defaultTheme.name)
-            checkRenderedFrame(name: defaultTheme.name)
-        }
-        for name in ["Spring", "Argonaut"] {
-            let colors = catalog.themes.first { $0.name == name }!.palette
-            checkSoftFrame(colors, name: name)
-            checkRenderedFrame(name: name)
-        }
+        TerminalThemeTests.checkPalettes(catalog)
         for background in ["000000", "FFFFFF", "FF0000", "00FF00"] {
             var ansi = Array(repeating: "808080", count: 16)
             ansi[4] = "0000FF"
@@ -252,9 +24,7 @@ enum TerminalThemeTests {
             ansi[6] = "00FFFF"
             let colors = TerminalThemeColors(background: background, foreground: "000000", cursor: "FFFFFF",
                 cursorText: "000000", selection: "FF00FF", selectionText: "FFFFFF", ansi: ansi)
-            checkSoftFrame(colors, name: "Saturated " + background)
-            checkRenderedFrame(name: "Saturated " + background)
-            checkLightDirection(frameBackdrop, name: "Saturated " + background)
+            TerminalThemeTests.checkBackdrop(colors, name: "Saturated " + background)
         }
         expect(catalog.filtered(search: "", isDark: false).count == 182, "182 light Ghostty themes")
         expect(catalog.filtered(search: "", isDark: true).count == 637, "637 dark Ghostty themes")
@@ -410,8 +180,7 @@ enum TerminalThemeTests {
                    "appearance, theme and complete window have matching brightness")
             expect(terminalIsDark == uiDark, "theme cannot override the selected appearance")
             let chrome = WindowChrome.resolve(isDark: uiDark)
-            var expectedChrome = theme.palette.applicationChrome()
-            expectedChrome.gradientColors = theme.palette.gradientColors.map(\.color)
+            let expectedChrome = theme.palette.applicationChrome()
             expect(chrome == expectedChrome,
                    "whole application refreshes for same-brightness theme switches")
             for index in views.indices {
@@ -544,66 +313,175 @@ enum TerminalThemeTests {
                "shared reset persists Ghostty default theme IDs")
         switchAppearance(true)
         check(defaultDark, uiDark: true)
-        defaults.set(false, forKey: "appearance.gradientEnabled")
-        defaults.synchronize()
-        AppearanceDriver.shared.reapply()
-        expect(WindowChrome.resolve(isDark: true).isGradientEnabled, "obsolete off preference cannot disable the default frame gradient")
+        defaults.set(true, forKey: "appearance.gradientEnabled")
         let backdrop = ShellBackdropView(frame: CGRect(x: 0, y: 0, width: 800, height: 500))
-        backdrop.usesTerminalBackground = true
-        backdrop.isTransparent = true
-        var previousGradient: [CGColor]?
         for theme in [dark, otherDark, light, otherLight, defaultDark, defaultLight] {
-            let isDark = theme.palette.isDark
-            switchAppearance(isDark)
-            expect(prefs.select(theme.id), "gradient theme selection succeeds")
-            let chrome = WindowChrome.resolve(isDark: isDark)
-            expect(chrome.isGradientEnabled, "gradient remains enabled across appearance and theme switches")
-            backdrop.chrome = chrome
-            backdrop.applyStyle()
-            let layer = backdrop.subviews.first!.layer!.sublayers!.first as! CAGradientLayer
-            let colors = layer.colors as! [CGColor]
-            expect(!layer.isHidden && backdrop.isOpaque && colors.allSatisfy { $0.alpha == 1 },
-                   "frame retains opaque source colors over a solid backing without exposing the desktop")
-            let tint = backdrop.subviews.first!.layer!
-            expect(tint.opacity > 0 && tint.opacity <= 0.55,
-                   "live theme switches preserve the softened frame tint")
-            let sheen = backdrop.layer!.sublayers!.first { $0.name == "workspace.gradientSheen" } as! CAGradientLayer
-            let reflections = sheen.colors as! [CGColor]
-            expect(reflections.first!.alpha > 0 && reflections.first!.alpha <= (isDark ? 0.03 : 0.12)
-                   && reflections.dropFirst().allSatisfy { $0.alpha == 0 },
-                   "the reflection remains faint and fades away from its source")
-            expect(sheen.type == .radial && sheen.startPoint == CGPoint(x: 0, y: 1),
-                   "the reflection shares the top-left light source")
-            expect(sheen.isHidden == NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast,
-                   "increased contrast removes the decorative reflection")
-            backdrop.isTransparent = false
-            backdrop.applyStyle()
-            expect(sheen.isHidden && tint.opacity > 0 && tint.opacity <= 0.55,
-                   "reduced transparency removes reflections without restoring the bright frame")
-            backdrop.isTransparent = true
+            switchAppearance(theme.isDark)
+            expect(prefs.select(theme.id), "B2 theme selection succeeds")
+            let chrome = WindowChrome.resolve(isDark: theme.isDark)
+            backdrop.applyStyle(chrome)
             backdrop.setFrameSize(NSSize(width: 960, height: 640))
             backdrop.layoutSubtreeIfNeeded()
-            backdrop.applyStyle()
-            expect(tint.frame == backdrop.bounds && sheen.frame == backdrop.bounds
-                   && tint.sublayers!.allSatisfy { $0.frame == tint.bounds },
-                   "resizing keeps one continuous gradient and reflection across the whole window")
-            checkLightDirection(backdrop, name: theme.name)
-            expect(chrome.readingBackground == chrome.background,
-                   "reading surfaces stay solid while the frame follows the theme")
-            if let previousGradient {
-                expect(colors != previousGradient, "switching themes updates the visible gradient")
-            }
-            previousGradient = colors
+            expect(backdrop.layer?.backgroundColor == NSColor(theme.palette.paneChrome.background).cgColor
+                && backdrop.layer?.sublayers?.isEmpty != false && backdrop.subviews.isEmpty,
+                "resizing and legacy preferences preserve the current solid base")
             for index in sessions.indices {
                 expect(sessions[index].hasAttachedSurface && views[index].controller === runtime,
-                       "gradient switches retain the existing terminal surface")
+                       "theme switches retain the existing terminal surface")
                 expect(sessions[index].readScreenText()?.text.contains("family-session-marker") == true,
-                       "gradient switches retain existing terminal output")
+                       "theme switches retain existing terminal output")
             }
         }
         defaults.removeObject(forKey: "appearance.gradientEnabled")
-        expect(prefs.reset(), "restore themes after gradient coverage")
+        expect(prefs.reset(), "restore themes after backdrop coverage")
         switchAppearance(true)
-        print("PASS terminal themes: 819 palettes, soft frame tint, extreme palettes, legacy preservation, shared appearance pair, live switching, retained buffers, failure and resets")
+        print("PASS terminal themes: 819 palettes, T1 selection levels, B2 opaque surfaces, extreme palettes, legacy preservation, shared appearance pair, live switching, retained buffers, failure and resets")
+    }
+
+    private static func rgb(_ color: Color) -> Natty.RGBColor {
+        let value = NSColor(color).usingColorSpace(.sRGB)!
+        FamilyAppearanceTests.expect(value.alphaComponent == 1, "B2 and T1 colors must be opaque")
+        return Natty.RGBColor(red: value.redComponent, green: value.greenComponent, blue: value.blueComponent)
+    }
+
+    private static func checkBackdrop(_ colors: TerminalThemeColors, name: String) {
+        let expect = FamilyAppearanceTests.expect
+        let view = ShellBackdropView(frame: CGRect(x: 0, y: 0, width: 64, height: 48))
+        view.applyStyle(colors.workspaceChrome)
+        let layer = view.layer!
+        let base = Natty.RGBColor(ghosttyHex: colors.background)!
+        expect(view.isOpaque && view.subviews.isEmpty && layer.sublayers?.isEmpty != false
+               && layer.backgroundColor == NSColor(base.color).cgColor && layer.opacity == 1
+               && layer.borderWidth == 0 && layer.shadowOpacity == 0 && layer.mask == nil,
+               "no glow, desktop sampling, shadow or outline: " + name)
+        expect((view.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) == colors.isDark,
+               "backdrop follows the palette: " + name)
+        let context = CGContext(data: nil, width: 64, height: 48, bitsPerComponent: 8, bytesPerRow: 0,
+                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        layer.render(in: context)
+        let pixels = context.data!.assumingMemoryBound(to: UInt8.self)
+        let expected = [base.red, base.green, base.blue, 1].map { UInt8(($0 * 255).rounded()) }
+        for y in 0..<48 {
+            for x in 0..<64 {
+                let offset = y * context.bytesPerRow + x * 4
+                if pixels[offset] != expected[0] || pixels[offset + 1] != expected[1]
+                    || pixels[offset + 2] != expected[2] || pixels[offset + 3] != 255 {
+                    expect(false, "unexpected backdrop pixel (\(x), \(y)): " + name)
+                }
+            }
+        }
+    }
+
+    private static func checkPalettes(_ catalog: TerminalThemeCatalog) {
+        let expect = FamilyAppearanceTests.expect
+        let black = Natty.RGBColor(red: 0, green: 0, blue: 0)
+        let white = Natty.RGBColor(red: 1, green: 1, blue: 1)
+        func target(_ surface: Natty.RGBColor) -> Natty.RGBColor {
+            black.contrastRatio(with: surface) > white.contrastRatio(with: surface) ? black : white
+        }
+        let samples = [
+            "Adwaita": ["FFFFFF", "F4F6F8", "F8F9FA", "C6DAF2", "DDE8F5", "E8EFF8"],
+            "Catppuccin Mocha": ["1E1E2E", "28293B", "252637", "405075", "343E5A", "2E354D"],
+            "TokyoNight": ["1A1B26", "232634", "212330", "3C4A6E", "313953", "2A3146"]
+        ]
+        for (name, expected) in samples {
+            let pane = catalog.theme(id: "ghostty:" + name)!.palette.paneChrome
+            let actual = [pane.background, pane.sidebarBackground, pane.auxiliarySidebarBackground,
+                          pane.primarySelectionFill, pane.secondarySelectionFill, pane.tertiarySelectionFill].map { color in
+                let rgb = TerminalThemeTests.rgb(color)
+                return [rgb.red, rgb.green, rgb.blue].map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined()
+            }
+            expect(actual == expected, "B2/T1 reference colors: \(name), \(actual)")
+            expect(pane.primarySelectionText != .black && pane.primarySelectionText != .white
+                && pane.secondarySelectionIcon != pane.secondarySelectionText, "T1 uses accent ink: " + name)
+        }
+        for isDark in [false, true] {
+            let themes = catalog.filtered(search: "", isDark: isDark)
+            var minima = [String: Double]()
+            for theme in themes {
+                let colors = theme.palette
+                let hexes = [colors.background, colors.foreground, colors.cursor, colors.cursorText,
+                             colors.selection, colors.selectionText] + colors.ansi
+                expect(colors.ansi.count == 16 && hexes.allSatisfy { $0.count == 6 && UInt32($0, radix: 16) != nil },
+                       "complete palette: " + theme.name)
+                expect(theme.configuration.light == theme.configuration.dark, "fixed theme independent of app appearance")
+                let pane = colors.paneChrome
+                let base = Natty.RGBColor(ghosttyHex: colors.background)!
+                let side = TerminalThemeTests.rgb(pane.sidebarBackground)
+                let right = TerminalThemeTests.rgb(pane.auxiliarySidebarBackground)
+                let seed = colors.themeSeed.color
+                expect(pane.isDark == isDark && pane == colors.workspaceChrome && pane == colors.applicationChrome()
+                    && pane.background == base.color && pane.readingBackground == base.color
+                    && pane.sidebarBackground != pane.background && pane.auxiliarySidebarBackground != pane.background
+                    && pane.auxiliarySidebarBackground != pane.sidebarBackground, "distinct B2 planes: " + theme.name)
+                let sideBase = base.mixed(with: seed.mixed(with: target(base), amount: 0.35), amount: isDark ? 0.065 : 0.045)
+                expect(pane.sidebarBackground == sideBase.color
+                    && pane.auxiliarySidebarBackground == base.mixed(with: seed.mixed(with: target(base), amount: 0.45),
+                                                                   amount: isDark ? 0.045 : 0.03).color,
+                    "B2 side tints: " + theme.name)
+                TerminalThemeTests.checkBackdrop(colors, name: theme.name)
+                let primary = TerminalThemeTests.rgb(pane.primarySelectionFill)
+                let secondary = TerminalThemeTests.rgb(pane.secondarySelectionFill)
+                let tertiary = TerminalThemeTests.rgb(pane.tertiarySelectionFill)
+                let inactive = TerminalThemeTests.rgb(pane.inactiveSelectionFill)
+                func check(_ key: String, _ ratio: Double, _ minimum: Double) {
+                    expect(ratio >= minimum, "\(theme.name) \(key) \(ratio) < \(minimum)")
+                    minima[key] = min(minima[key] ?? 21, ratio)
+                }
+                check("primary", primary.contrastRatio(with: side), isDark ? 1.42 : 1.24)
+                check("secondary", secondary.contrastRatio(with: side), isDark ? 1.18 : 1.10)
+                check("tertiary", tertiary.contrastRatio(with: right), isDark ? 1.12 : 1.07)
+                check("gap", primary.contrastRatio(with: secondary), 1.12)
+                expect(primary.contrastRatio(with: side) > secondary.contrastRatio(with: side)
+                    && secondary.contrastRatio(with: side) > tertiary.contrastRatio(with: right)
+                    && tertiary.contrastRatio(with: right) > inactive.contrastRatio(with: right)
+                    && secondary.contrastRatio(with: side) > TerminalThemeTests.rgb(pane.hoverFill).contrastRatio(with: side),
+                    "T1 remains ordered and stronger than hover: " + theme.name)
+                let faded = right.mixed(with: tertiary, amount: 0.68)
+                expect(abs(inactive.red - faded.red) < 0.00001 && abs(inactive.green - faded.green) < 0.00001
+                    && abs(inactive.blue - faded.blue) < 0.00001, "inactive auxiliary preserves its hue: " + theme.name)
+                expect(pane.hoverFill == sideBase.mixed(with: target(side), amount: isDark ? 0.055 : 0.04).color
+                    && pane.trackFill == base.mixed(with: target(base), amount: isDark ? 0.08 : 0.05).color,
+                    "hover and track follow the correct base: " + theme.name)
+                for surface in [pane.background, pane.sidebarBackground, pane.auxiliarySidebarBackground, pane.hoverFill] {
+                    for ink in [pane.text, pane.secondary, pane.accent] {
+                        check("plain", TerminalThemeTests.rgb(ink).contrastRatio(with: TerminalThemeTests.rgb(surface)), 4.5)
+                    }
+                }
+                check("track", TerminalThemeTests.rgb(pane.trackText).contrastRatio(with: TerminalThemeTests.rgb(pane.trackFill)), 4.5)
+                check("categoryInk", TerminalThemeTests.rgb(pane.primarySelectionText).contrastRatio(with: primary),
+                      min(5, target(primary).contrastRatio(with: primary)))
+                check("sessionInk", TerminalThemeTests.rgb(pane.secondarySelectionText).contrastRatio(with: secondary),
+                      min(4.8, target(secondary).contrastRatio(with: secondary)))
+                if target(primary).contrastRatio(with: primary) < 5 || target(secondary).contrastRatio(with: secondary) < 4.8 {
+                    print("Ink limit \(theme.name): category=\(target(primary).contrastRatio(with: primary)), session=\(target(secondary).contrastRatio(with: secondary))")
+                }
+                for isActive in [true, false] {
+                    let rows = [pane.categoryRowChrome(isSelected: true, isActive: isActive),
+                                pane.sessionRowChrome(isSelected: true, isActive: isActive),
+                                pane.auxiliaryRowChrome(isSelected: true, isActive: isActive)]
+                    let fills = [pane.categorySelection(isActive: isActive), pane.sessionSelection(isActive: isActive),
+                                 pane.auxiliarySelection(isActive: isActive)]
+                    expect(fills == (isActive ? [pane.primarySelectionFill, pane.secondarySelectionFill, pane.tertiarySelectionFill]
+                        : [pane.secondarySelectionFill, pane.tertiarySelectionFill, pane.inactiveSelectionFill]),
+                        "inactive levels step down together: " + theme.name)
+                    expect(rows[0].text == (isActive ? pane.primarySelectionIcon : pane.secondarySelectionIcon)
+                        && rows[0].accent == rows[0].text
+                        && rows[1].accent == (isActive ? pane.secondarySelectionIcon : pane.tertiarySelectionIcon)
+                        && rows[1].text == (isActive ? pane.secondarySelectionText : pane.tertiarySelectionText),
+                        "category and session icons retain accent ink: " + theme.name)
+                    for (row, fill) in zip(rows, fills) {
+                        let surface = TerminalThemeTests.rgb(fill)
+                        check("title", TerminalThemeTests.rgb(row.text).contrastRatio(with: surface), 4.5)
+                        check("subtitle", TerminalThemeTests.rgb(row.secondary).contrastRatio(with: surface), 4.5)
+                        for icon in [row.accent, row.warning, row.danger, row.success] {
+                            check("icon", TerminalThemeTests.rgb(icon).contrastRatio(with: surface), 4.5)
+                        }
+                    }
+                }
+            }
+            print("B2/T1 dark=\(isDark) count=\(themes.count) minimum ratios \(minima)")
+        }
     }
 }

@@ -3,6 +3,7 @@ import Combine
 import GhosttyTerminal
 import ObjectiveC
 import QuartzCore
+import SwiftUI
 @testable import Natty
 
 /// 完整预设、原生窗口与两个无进程终端；不启动 shell 或 SSH。
@@ -54,8 +55,7 @@ enum FamilyAppearanceTests {
             drain()
             expect(driver.interfaceIsDark == uiDark && driver.terminalIsDark == terminalDark, context + ": driver states")
             let theme = TerminalThemePreferences.selected(isDark: uiDark)
-            var expectedChrome = theme.palette.applicationChrome()
-            expectedChrome.gradientColors = theme.palette.gradientColors.map(\.color)
+            let expectedChrome = theme.palette.applicationChrome()
             expect(WindowChrome.resolve(isDark: uiDark) == expectedChrome, context + ": selected theme palette")
             for (index, target) in ["local", "remote"].enumerated() {
                 let runtime = GhosttyRuntime.controller
@@ -139,7 +139,7 @@ enum FamilyAppearanceTests {
                && NSApp.windows.filter { $0.identifier == SettingsWindowController.windowID }.count == 1,
                "opening settings again reuses one window")
         func findBackdrop(in view: NSView) -> ShellBackdropView? {
-            if let backdrop = view as? ShellBackdropView { return backdrop }
+            if let backdrop = view as? ShellBackdropView, backdrop.bounds.width > SettingsLayout.themeMaximumWidth { return backdrop }
             for child in view.subviews {
                 if let backdrop = findBackdrop(in: child) { return backdrop }
             }
@@ -153,10 +153,9 @@ enum FamilyAppearanceTests {
                 for _ in 0..<5 { drain() }
                 FamilyAppearanceTests.checkSettingsPanelEdges(in: settingsWindow)
                 let material = findBackdrop(in: settingsWindow.contentView!)
-                expect(material?.preset == preset && material?.isDark == isDark,
-                       "settings refreshes its material for every selected preset and mode")
-                expect(material?.isTransparent == driver.isShellTransparent && material?.showsTerminalCards == true,
-                       "settings uses the terminal's gradient strength and transparency policy")
+                let chrome = WindowChrome.workspace(isDark: isDark)
+                expect(material?.isOpaque == true && material?.layer?.backgroundColor == NSColor(chrome.background).cgColor,
+                       "settings keeps the opaque terminal base for each appearance")
             }
         }
         for name in ["Springfield Resident", "Prismatica", "Nord"] {
@@ -167,8 +166,9 @@ enum FamilyAppearanceTests {
             for _ in 0..<5 { drain() }
             let chrome = WindowChrome.workspace(isDark: driver.isDark)
             expect(chrome.background == theme.palette.paneChrome.background
-                && chrome.sidebarBackground == chrome.background,
-                "settings and navigation keep the focused terminal background: " + name)
+                && chrome.sidebarBackground == theme.palette.paneChrome.sidebarBackground
+                && chrome.sidebarBackground != chrome.background,
+                "settings and navigation use the active B2 planes: " + name)
             let backing = findBackdrop(in: settingsWindow.contentView!)?.layer?.backgroundColor
             expect(backing == NSColor(chrome.background).cgColor, "open settings repaints with the active theme: " + name)
             expect((settingsWindow.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua) == theme.palette.isDark,
@@ -223,35 +223,14 @@ enum FamilyAppearanceTests {
                "reading background does not sample desktop or other windows")
         let shellWindow = NSWindow(contentRect: backdrop.bounds, styleMask: [], backing: .buffered, defer: false)
         shellWindow.contentView = backdrop
-        for preset in AppThemePreset.allCases {
-            backdrop.preset = preset
-            for isDark in [false, true] {
-                backdrop.isDark = isDark
-                for isTransparent in [true, false, true] {
-                    backdrop.isTransparent = isTransparent
-                    for usesTerminalBackground in [false, true] {
-                        backdrop.usesTerminalBackground = usesTerminalBackground
-                        backdrop.applyStyle()
-                        expect(backdrop.isOpaque && shellWindow.isOpaque,
-                               "secondary-control transparency cannot make the reading window transparent")
-                        guard let backing = backdrop.layer?.backgroundColor,
-                              let gradient = backdrop.subviews.first?.layer?.sublayers?.first as? CAGradientLayer,
-                              let colors = gradient.colors as? [CGColor] else {
-                            expect(false, "theme backing and gradient exist"); return
-                        }
-                        let expected = NSColor(WindowChrome.resolve(isDark: isDark).background).usingColorSpace(.sRGB)!
-                        let actual = NSColor(cgColor: backing)!.usingColorSpace(.sRGB)!
-                        expect(backing.alpha == 1 && colors.allSatisfy { $0.alpha == 1 },
-                               "every preset keeps an opaque background in both accessibility modes")
-                        expect(abs(actual.redComponent - expected.redComponent) < 0.001
-                               && abs(actual.greenComponent - expected.greenComponent) < 0.001
-                               && abs(actual.blueComponent - expected.blueComponent) < 0.001,
-                               "reading backing matches the terminal theme in light and dark appearances")
-                        expect(!gradient.isHidden,
-                               "the shared frame gradient stays enabled behind solid reading islands")
-                    }
-                }
-            }
+        for isDark in [false, true] {
+            let chrome = WindowChrome.resolve(isDark: isDark)
+            backdrop.applyStyle(chrome)
+            expect(backdrop.isOpaque && shellWindow.isOpaque && backdrop.subviews.isEmpty,
+                   "the shell blocks desktop sampling")
+            expect(backdrop.layer?.backgroundColor == NSColor(chrome.background).cgColor
+                && backdrop.layer?.backgroundColor?.alpha == 1 && backdrop.layer?.sublayers?.isEmpty != false,
+                   "the backdrop only draws the theme base")
         }
         let wallpaperScreen = CGRect(x: -1920, y: 120, width: 1920, height: 1080)
         let squareWallpaper = CGSize(width: 1000, height: 1000)
@@ -327,6 +306,8 @@ enum FamilyAppearanceTests {
             "settings panels reach all four window edges")
         let sidebar = split.arrangedSubviews[0]
         let detail = split.arrangedSubviews[1]
+        FamilyAppearanceTests.expect(split.dividerThickness == 0 && split.dividerColor.alphaComponent == 0,
+            "settings uses a draggable seam without a divider")
         let sidebarFrame = sidebar.convert(sidebar.bounds, to: content)
         let detailFrame = detail.convert(detail.bounds, to: content)
         FamilyAppearanceTests.expect(abs(detailFrame.minX - sidebarFrame.maxX) < 1
@@ -334,6 +315,18 @@ enum FamilyAppearanceTests {
             && abs(sidebarFrame.minY - frame.minY) < 1 && abs(sidebarFrame.maxY - frame.maxY) < 1
             && abs(detailFrame.minY - frame.minY) < 1 && abs(detailFrame.maxY - frame.maxY) < 1,
             "settings navigation and detail meet edge to edge")
+        let chrome = WindowChrome.workspace(isDark: AppearanceDriver.shared.isDark)
+        let image = content.bitmapImageRepForCachingDisplay(in: content.bounds)!
+        content.cacheDisplay(in: content.bounds, to: image)
+        let seam = Int((sidebarFrame.maxX * CGFloat(image.pixelsWide) / content.bounds.width).rounded())
+        for dx in -2...1 {
+            let pixel = image.colorAt(x: seam + dx, y: image.pixelsHigh / 2)!
+            let expected = NSColor(dx < 0 ? chrome.sidebarBackground : chrome.background).usingColorSpace(image.colorSpace)!
+            FamilyAppearanceTests.expect(pixel.alphaComponent == 1 && abs(pixel.redComponent - expected.redComponent) < 0.006
+                && abs(pixel.greenComponent - expected.greenComponent) < 0.006
+                && abs(pixel.blueComponent - expected.blueComponent) < 0.006,
+                "settings solid seam at offset \(dx), size=\(content.bounds.size), actual=\(pixel), expected=\(expected)")
+        }
         guard let close = window.standardWindowButton(.closeButton) else {
             FamilyAppearanceTests.expect(false, "settings keeps its native close button")
             return
@@ -418,7 +411,7 @@ enum FamilyAppearanceTests {
                                    "theme card updates the engine and window together")
                             let selectedEdge = themePreviewTopEdge(of: card, in: window)
                             expect(zip(candidateEdge, selectedEdge).allSatisfy { abs($0 - $1) < 0.02 },
-                                   "applying a theme leaves its flat preview edge unchanged: " + themeID)
+                                   "applying a theme leaves its B2 preview edge unchanged: " + themeID)
                         }
                         UserDefaults.standard.set("dark", forKey: TerminalAppearance.storageKey)
                         AppearanceDriver.shared.reapply()

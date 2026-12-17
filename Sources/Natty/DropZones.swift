@@ -99,8 +99,8 @@ final class DropZoneOverlay: NSView {
         }
         for (zone, label) in labels {
             let on = zone == active
-            label.backgroundColor = (on ? accent : background).cgColor
-            label.foregroundColor = (on ? background : text).cgColor
+            label.backgroundColor = (on ? NSColor(chrome.primarySelectionFill) : background).cgColor
+            label.foregroundColor = (on ? NSColor(chrome.primarySelectionText) : text).cgColor
         }
         CATransaction.commit()
     }

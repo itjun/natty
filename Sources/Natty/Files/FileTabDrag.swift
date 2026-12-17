@@ -325,7 +325,7 @@ struct FileTabButton: View {
     private var isSelected: Bool { dragging || active }
 
     private var fill: Color {
-        if isSelected { return chrome.primarySelection(isActive: controlActiveState != .inactive) }
+        if isSelected { return chrome.sessionSelection(isActive: controlActiveState != .inactive) }
         return hovering ? chrome.hoverFill : Color.clear
     }
 

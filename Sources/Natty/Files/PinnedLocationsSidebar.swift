@@ -130,7 +130,7 @@ private struct PinnedLocationRow: View {
         .foregroundStyle(rowChrome.text)
         .background(
             RoundedRectangle(cornerRadius: Theme.Radius.control)
-                .fill(selected ? chrome.primarySelection(isActive: isActive)
+                .fill(selected ? chrome.sessionSelection(isActive: isActive)
                       : (isHovered ? chrome.hoverFill : Color.clear))
         )
         .onHover { isHovered = $0 }
