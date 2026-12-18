@@ -9,6 +9,7 @@ extension AppModel {
 
     func toggleCommandSidebar(for tabID: UUID, in window: WindowState) {
         guard sidebarOrder(in: window).contains(tabID), tabs.contains(where: { $0.id == tabID && $0.hasTerminal }) else { return }
+        window.commandToggleRevision += 1
         let isExpanded = sharedCommandSidebar(for: tabID) != nil
         updateSharedCommandSidebar(for: tabID) { $0.isExpanded = !isExpanded }
         selectOnly(tabID, in: window, focusTerminal: true)
@@ -26,6 +27,7 @@ extension AppModel {
     }
 
     func toggleSidebar(in window: WindowState) {
+        window.sidebarToggleRevision += 1
         let reveal = sidebarIsCollapsed(in: window)
         window.sidebarRevealed = reveal
         updatePresentation(in: window) { $0.sidebarCollapsed = !reveal }

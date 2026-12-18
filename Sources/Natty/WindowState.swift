@@ -31,6 +31,9 @@ final class WindowState: ObservableObject, Identifiable {
     @Published var presentation = WorkspacePresentation()
     /// An explicit reveal wins over automatic narrow-window collapse until hidden again.
     @Published var sidebarRevealed = false
+    // 只在用户明确收展时更新，不写入恢复数据。自动适配窗口和切换终端直接落位。
+    var sidebarToggleRevision = 0
+    var commandToggleRevision = 0
     /// The terminal that opened Host Information, independent of later focus changes.
     @Published var hostInformationTabID: UUID?
     /// Transient: dropping a command only opens confirmation, never restores a run.

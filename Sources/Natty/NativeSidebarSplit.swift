@@ -258,3 +258,51 @@ private final class SidebarSplitView: NSSplitView {
         super.mouseDown(with: event)
     }
 }
+
+/// 保持内容原宽，仅裁切可见区域。收起完成后再释放宽度，避免逐帧调整 PTY 列数。
+struct SidebarReveal: ViewModifier {
+    let isExpanded: Bool
+    let edge: Edge
+    let isAnimated: Bool
+    let toggle: Int
+    @Binding var completed: Int?
+    @State private var isVisible = false
+
+    func body(content: Content) -> some View {
+        content
+            .clipShape(SidebarClip(edge: edge, fraction: (isAnimated ? isVisible : isExpanded) ? 1 : 0))
+            .allowsHitTesting(isExpanded)
+            .accessibilityHidden(!isExpanded)
+            .onChange(of: toggle, initial: true) { _, current in
+                guard isAnimated else {
+                    isVisible = isExpanded
+                    completed = current
+                    return
+                }
+                withAnimation(Theme.Motion.glide(Theme.Motion.sidebar), completionCriteria: .removed) {
+                    isVisible = isExpanded
+                } completion: {
+                    // 只确认已结束的操作。反向点击后旧回调不能覆盖新状态。
+                    if current > (completed ?? -1) { completed = current }
+                }
+            }
+            .onChange(of: isExpanded) { _, expanded in
+                if !isAnimated { isVisible = expanded }
+            }
+    }
+
+    private struct SidebarClip: Shape {
+        let edge: Edge
+        var fraction: CGFloat
+        var animatableData: CGFloat {
+            get { fraction }
+            set { fraction = newValue }
+        }
+
+        func path(in rect: CGRect) -> Path {
+            let width = rect.width * min(1, max(0, fraction))
+            return Path(CGRect(x: edge == .leading ? rect.minX : rect.maxX - width,
+                               y: rect.minY, width: width, height: rect.height))
+        }
+    }
+}

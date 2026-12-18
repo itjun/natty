@@ -95,9 +95,11 @@ struct TerminalCanvas: View {
     @ObservedObject private var find = TerminalFind.shared
     var dropRelay: CanvasDropRelay
     var interfaceIsDark: Bool
+    @State private var completedCommandToggle: Int?
+    @State private var commandToggleTabID: UUID?
+    @State private var commandWidthDrag: (id: UUID, start: CGFloat, width: CGFloat)?
     /// `id` is the dragged divider, `split` the split it resizes (a detached segment gets its own split).
     /// A drag lays out from these values and reaches the model only when it ends.
-    @State private var commandWidthDrag: (id: UUID, start: CGFloat, width: CGFloat)?
     @State private var ratioDrag: (id: UUID, split: UUID, start: CGFloat, ratio: CGFloat)?
     /// Last on-screen content rect per tab. Hidden tabs keep this size/position so Ghostty
     /// does not resize the PTY to 1×1 (which reflows scrollback and jumps the cursor).
@@ -175,8 +177,17 @@ struct TerminalCanvas: View {
             }
             let bounds = CGRect(origin: .zero, size: geo.size)
             let commandTab = model.commandSidebarTab(in: window)
+            let toggle = window.commandToggleRevision
+            // 收展动画只属于发起它的会话，切换到别的终端立刻采用该终端自己的布局。
+            let animating = !isMotionReduced && commandToggleTabID == commandTab?.id
+                && completedCommandToggle != nil && completedCommandToggle != toggle
+            let commandState = commandTab.flatMap { model.sharedCommandSidebar(for: $0.id) }
             let commandWidth = commandTab.map { tab in
-                var state = model.sharedCommandSidebar(for: tab.id)
+                var state = commandState
+                if animating && state == nil {
+                    state = model.commandSidebars[tab.id]
+                    state?.isExpanded = true
+                }
                 if let drag = commandWidthDrag, drag.id == tab.id { state?.width = drag.width }
                 return Self.commandSidebarWidth(state, canvasWidth: bounds.width)
             } ?? 0
@@ -303,6 +314,14 @@ struct TerminalCanvas: View {
                     .frame(width: geo.size.width, height: geo.size.height)
                     .allowsHitTesting(false)
             }
+            .onChange(of: commandTab?.id, initial: true) { _, id in
+                commandToggleTabID = id
+                completedCommandToggle = toggle
+            }
+            // 极窄窗口与减弱动态效果下可能没有右栏视图，直接结束本次收展。
+            .onChange(of: commandWidth == 0 ? toggle : nil) { _, skipped in
+                if let skipped { completedCommandToggle = skipped }
+            }
             .onAppear { focusLayoutSignature = layoutSignature }
             .onChange(of: layoutSignature) { _, next in focusLayoutSignature = next }
             .onChange(of: liveIDs) { _, ids in
@@ -408,7 +427,8 @@ struct TerminalCanvas: View {
 
     /// 整个分屏共用的命令栏，占画布最右一列，内容跟着当前终端走。
     @ViewBuilder
-    private func commandSidebar(_ tab: TerminalTab, width: CGFloat, in bounds: CGRect, isSplit: Bool) -> some View {
+    private func commandSidebar(_ tab: TerminalTab, width: CGFloat, in bounds: CGRect, isSplit: Bool,
+                                isExpanded: Bool, isAnimated: Bool) -> some View {
         let paneChrome = themedPaneChrome(TerminalThemePreferences.selected(isDark: interfaceIsDark))
         QuickCommandSidebar(model: model, window: window, tabID: tab.id,
                             targetTitle: isSplit ? numberedPaneTitle(tab) : nil)
@@ -417,6 +437,8 @@ struct TerminalCanvas: View {
             .environment(\.windowChrome, paneChrome)
             .environment(\.colorScheme, paneChrome.isDark ? .dark : .light)
             .frame(width: width, height: bounds.height)
+            .modifier(SidebarReveal(isExpanded: isExpanded, edge: .trailing, isAnimated: isAnimated,
+                                    toggle: window.commandToggleRevision, completed: $completedCommandToggle))
             .clipped()
             .position(x: bounds.maxX - width / 2, y: bounds.midY)
             .zIndex(3)
@@ -435,6 +457,8 @@ struct TerminalCanvas: View {
         })
         .frame(width: 8, height: bounds.height)
         .position(x: bounds.maxX - width, y: bounds.midY)
+        .allowsHitTesting(isExpanded)
+        .accessibilityHidden(!isExpanded)
         .accessibilityLabel("Resize Quick Commands")
         .zIndex(5)
     }

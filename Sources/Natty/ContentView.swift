@@ -22,6 +22,8 @@ struct RootView: View {
     @State private var workspaceNameDraft = ""
     @State private var skipWorkspaceRenameCommit = false
     @State private var hoveredTabID: UUID?
+    @Environment(\.accessibilityReduceMotion) private var isMotionReduced
+    @State private var completedSidebarToggle: Int?
     @State private var availableWidth: CGFloat = 0
     @FocusState private var workspaceNameFocused: Bool
 
@@ -39,17 +41,19 @@ struct RootView: View {
         sidebarChrome.hoverFill
     }
 
-
     var body: some View {
         let _ = shortcutsRevision
         let _ = themePreferences.revision
         let isGradientVisible = gradientStyle != .solid
         GeometryReader { geometry in
             let collapsed = sidebarIsCollapsed(totalWidth: geometry.size.width)
+            let toggle = window.sidebarToggleRevision
+            let animating = !isMotionReduced && completedSidebarToggle != nil && completedSidebarToggle != toggle
+            let isHidden = collapsed && !animating
             let shownSidebarWidth = sidebarDisplayWidth(totalWidth: geometry.size.width)
             VStack(spacing: 0) {
                 NativeSidebarSplit(
-                    collapsed: collapsed, isDividerHidden: true,
+                    collapsed: isHidden, isDividerHidden: true,
                     dividerWidth: 0,
                     usesSystemSidebarMaterial: false,
                     toolbarIdentifier: "workspace.navigationSplit",
@@ -69,6 +73,8 @@ struct RootView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .background(isGradientVisible ? Color.clear : sidebarChrome.sidebarBackground)
+                    .modifier(SidebarReveal(isExpanded: !collapsed, edge: .leading, isAnimated: animating,
+                                            toggle: toggle, completed: $completedSidebarToggle))
                     .clipped()
                     .scrollIndicators(.never)
                     .environment(\.windowChrome, sidebarChrome)
@@ -79,7 +85,7 @@ struct RootView: View {
                 } detail: {
                     workspaceWithTools
                         .background(isGradientVisible ? Color.clear : chrome.readingBackground)
-                        .environment(\.workspaceTitlebarLeadingInset, collapsed ? 132 : 0)
+                        .environment(\.workspaceTitlebarLeadingInset, isHidden ? 132 : 0)
                         .ignoresSafeArea(edges: .top)
                         .scrollIndicators(.never)
                         .environment(\.workspaceGradientStyle, gradientStyle)
@@ -97,6 +103,10 @@ struct RootView: View {
                     }
                     .frame(height: ShellLayout.compactHeaderHeight)
                     .padding(.leading, collapsed ? 90 : max(90, shownSidebarWidth - Theme.Toolbar.height - 8))
+                    .animation(animating ? Theme.Motion.glide(Theme.Motion.sidebar) : nil, value: collapsed)
+            }
+            .onChange(of: toggle, initial: true) { _, current in
+                if !animating { completedSidebarToggle = current }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
         }
@@ -264,9 +274,10 @@ struct RootView: View {
                     ForEach(SidebarConnectionGroup.allCases, id: \.self) { group in
                         let groupRows = rows.filter { model.connectionGroup(for: $0.block) == group }
                         if !groupRows.isEmpty || group == .remote {
-                            VStack(spacing: 3) {
+                            VStack(spacing: 0) {
                                 connectionGroupHeader(group, count: groupRows.reduce(0) { $0 + $1.leafIDs.count })
-                                if !window.presentation.collapsedConnectionGroups.contains(group) {
+                                SidebarFold(isExpanded: !window.presentation.collapsedConnectionGroups.contains(group),
+                                            topInset: groupRows.isEmpty ? 0 : 3) {
                                     ForEach(blocks.filter { block in groupRows.contains { $0.block == block } }, id: \.self) { block in
                                         sidebarBlock(block, rows: groupRows.filter { $0.block == block })
                                     }
@@ -289,10 +300,12 @@ struct RootView: View {
     private func sidebarBlock(_ block: SidebarBlock, rows: [TerminalPanelRow]) -> some View {
         let workspace: Workspace? = { if case .workspace(let id) = block { return model.workspace(for: id) }; return nil }()
         let dragging = window.draggingTabID != nil || window.draggingBlock != nil
-        return VStack(spacing: 3) {
-            if let workspace, workspace.isGrouped { workspaceHeader(workspace) }
-            if workspace?.isGrouped != true || dragging ||
-                !window.presentation.collapsedWorkspaces.contains(workspace!.id) {
+        let isGrouped = workspace?.isGrouped == true
+        let isCollapsed = workspace.map { window.presentation.collapsedWorkspaces.contains($0.id) } ?? false
+        return VStack(spacing: 0) {
+            if let workspace, isGrouped { workspaceHeader(workspace) }
+            SidebarFold(isExpanded: !isGrouped || dragging || !isCollapsed, topInset: isGrouped ? 3 : 0,
+                        isDragging: dragging) {
                 ForEach(rows) { row in
                     panelRow(row).id(row.panelID)
                     if row.isSplit {
@@ -752,12 +765,73 @@ struct RootView: View {
     }
 }
 
+/// 只改变分组占用的高度，行始终按完整高度排版。收起后释放内容和拖放锚点。
+private struct SidebarFold<Content: View>: View {
+    let isExpanded: Bool
+    let topInset: CGFloat
+    var isDragging = false
+    @ViewBuilder var content: () -> Content
+    @Environment(\.accessibilityReduceMotion) private var isMotionReduced
+    @State private var isOpen: Bool?
+    @State private var isClosing = false
+    @State private var revision = 0
+
+    var body: some View {
+        let shouldSnap = isMotionReduced || isDragging
+        let shown = shouldSnap ? isExpanded : (isOpen ?? isExpanded)
+        FoldLayout(fraction: shown ? 1 : 0) {
+            if isExpanded || (isClosing && !shouldSnap) || shown {
+                VStack(spacing: 3, content: content)
+                    .padding(.top, topInset)
+                    .transition(.identity)
+            }
+        }
+        .clipped()
+        .allowsHitTesting(isExpanded)
+        .accessibilityHidden(!isExpanded)
+        .onChange(of: isExpanded, initial: true) { previous, expanded in
+            revision += 1
+            let ticket = revision
+            guard previous != expanded, !shouldSnap else {
+                isClosing = false
+                isOpen = expanded
+                return
+            }
+            isClosing = !expanded
+            let duration = expanded ? Theme.Motion.expand : Theme.Motion.collapse
+            withAnimation(Theme.Motion.glide(duration), completionCriteria: .removed) {
+                isOpen = expanded
+            } completion: {
+                if revision == ticket && !expanded { isClosing = false }
+            }
+        }
+    }
+
+    private struct FoldLayout: Layout {
+        var fraction: CGFloat
+        var animatableData: CGFloat {
+            get { fraction }
+            set { fraction = newValue }
+        }
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            guard let child = subviews.first else { return .zero }
+            let size = child.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+            return CGSize(width: size.width, height: size.height * min(1, max(0, fraction)))
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                                  proposal: ProposedViewSize(width: bounds.width, height: nil))
+        }
+    }
+}
+
 /// 顶部主导航行（终端 / 文件 / 命令），选中时使用柔色底和主题色文字。
 private struct SidebarNavigationRow: View {
     let title: LocalizedStringKey
     let symbol: String
     let isSelected: Bool
-    let selection: Namespace.ID
     let action: () -> Void
     @Environment(\.windowChrome) private var chrome
     @Environment(\.controlActiveState) private var controlActiveState

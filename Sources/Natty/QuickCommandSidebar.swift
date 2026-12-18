@@ -138,6 +138,7 @@ struct QuickCommandSidebar: View {
             execution.error = nil
             return .handled
         case .escape:
+            window.commandToggleRevision += 1
             model.updateSharedCommandSidebar(for: tabID) { $0.isExpanded = false }
             if let sessionID = context.sessionID { SSHTerminalRegistry.focus(sessionID) }
             return .handled
