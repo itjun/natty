@@ -11,6 +11,7 @@ final class NetworkRecoveryMonitor {
     }
 
     private let onRecovery: () -> Void
+    var onChange: ((State) -> Void)?
     private let monitor = NWPathMonitor()
     private var store: SCDynamicStore?
     private var source: CFRunLoopSource?
@@ -69,6 +70,7 @@ final class NetworkRecoveryMonitor {
         let previous = previousState
         previousState = state
         guard state != previous else { return }
+        onChange?(state)
         recoveryTask?.cancel()
         recoveryTask = nil
         guard let previous, state.isAvailable,
@@ -81,6 +83,8 @@ final class NetworkRecoveryMonitor {
             self.onRecovery()
         }
     }
+
+    func refresh() { readState() }
 
     deinit {
         recoveryTask?.cancel()

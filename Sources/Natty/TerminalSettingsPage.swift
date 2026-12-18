@@ -237,20 +237,55 @@ extension Binding {
     }
 }
 
-/// 终端设置只保留鼠标与剪贴板选项。
-/// Every control writes its own UserDefaults key and applies at once.
 struct TerminalSettingsPage: View {
     @Environment(\.windowChrome) private var chrome
     @AppStorage(TerminalSettings.copyOnSelectKey) private var copyOnSelect = TerminalSettings.defaults.copyOnSelect
     @AppStorage(TerminalSettings.clipboardPasteProtectionKey) private var pasteProtection = TerminalSettings.defaults.clipboardPasteProtection
 
+    @AppStorage(SSHConnectionSettings.automaticKey) private var automatic = true
+    @AppStorage(SSHConnectionSettings.recoveryKey) private var recovery = true
+    @AppStorage(SSHConnectionSettings.keepaliveKey) private var mode = SSHConnectionSettings.Mode.stable
+    @AppStorage(SSHConnectionSettings.intervalKey) private var interval = 30
+    @AppStorage(SSHConnectionSettings.countKey) private var count = 5
+    @AppStorage(SSHConnectionSettings.timeoutKey) private var timeout = 10
+
+    private var sshCard: some View {
+        SettingsCard("SSH") {
+            VStack(alignment: .leading, spacing: Theme.Space.l) {
+                SettingsRow("Automatic Reconnect", detail: "Retry interrupted SSH sessions. Authentication and host key errors require your attention.", showsSeparator: true) {
+                    SettingsSwitch(isOn: $automatic)
+                }
+                SettingsRow("Retry on Network Recovery", detail: "Start a new retry cycle after the network or VPN recovers.", showsSeparator: true) {
+                    SettingsSwitch(isOn: $recovery).disabled(!automatic)
+                }
+                SettingsRow("SSH Keepalive", detail: "Applies to new connections. Explicit SSH settings take priority.") {
+                    FamilyPicker(value: $mode, options: SSHConnectionSettings.Mode.allCases.map { ($0, $0.title) })
+                        .frame(width: SettingsLayout.rowControlWidth, alignment: .trailing)
+                }
+                if mode == .custom {
+                    SettingsRow("Interval (seconds)") {
+                        Stepper(String(interval), value: $interval, in: 5...120)
+                    }
+                    SettingsRow("Missed Replies") {
+                        Stepper(String(count), value: $count, in: 1...10)
+                    }
+                }
+                DisclosureGroup("Advanced SSH Settings") {
+                    SettingsRow("Retry Timeout (seconds)", detail: "For direct automatic retries without a configured timeout.") {
+                        Stepper(String(timeout), value: $timeout, in: 5...120).disabled(!automatic)
+                    }.padding(.top, Theme.Space.m)
+                }
+            }
+        }
+        .onChange(of: automatic) { _, _ in
+            NotificationCenter.default.post(name: SSHConnectionSettings.changed, object: nil)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Theme.Space.xl) {
             mouseCard
-            Text("SSH sends a keepalive probe every 30 seconds; after 3 missed replies the connection counts as lost and reconnects automatically. This cannot be turned off.")
-                .font(Theme.Font.rowMeta)
-                .foregroundStyle(chrome.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
+            sshCard
             RestorePageDefaultsButton {
                 restoreDefaults()
             }
@@ -296,6 +331,12 @@ struct TerminalSettingsPage: View {
 
     private func restoreDefaults() {
         let defaults = TerminalSettings.defaults
+        automatic = true
+        recovery = true
+        mode = .stable
+        interval = 30
+        count = 5
+        timeout = 10
         copyOnSelect = defaults.copyOnSelect
         pasteProtection = defaults.clipboardPasteProtection
         GhosttyRuntime.applyTerminalSettings()

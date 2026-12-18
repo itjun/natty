@@ -259,6 +259,16 @@ final class TerminalProcessHost {
     private var remotePreparation: Task<Void, Never>?
     private var cancelForwarding: (() -> Void)?
     private var isConnectionAttemptCancelled = false
+    var holdsRestoredSSH = false
+    var launchIntent: TerminalLaunchIntent = .new
+    var onHostUnavailable: () -> Void = {}
+    var permitsLaunch: @MainActor () async -> Bool = { true }
+    var onSSHEvent: ((SSHSessionEvent) -> Void)?
+    private var launchRevision = UUID()
+    private var attachmentFailures = 0
+    private var attachedAt: TimeInterval?
+    private var attachmentRetry: Task<Void, Never>?
+    private var isAttaching = false
 
     var process: TerminalProcess { box.process }
 
@@ -296,7 +306,8 @@ final class TerminalProcessHost {
     func startWhenReady() {
         guard !terminated, !isConnectionAttemptCancelled, session.hasAttachedSurface, !hasStarted, let launch else { return }
         hasStarted = true
-        if let persistentSessionID, TerminalSessionConnection.hasSession(persistentSessionID) {
+        let revision = launchRevision
+        if !holdsRestoredSSH, let persistentSessionID, TerminalSessionConnection.hasSession(persistentSessionID) {
             pendingRestoration = nil
             // 后台快照也必须等窗口布局完成，避免把原历史按临时窄网格导出。
             // 升级前已运行的 helper 同样走这里，不需要重启它持有的 shell/SSH。
@@ -305,8 +316,8 @@ final class TerminalProcessHost {
                 await self?.waitForSettledViewport()
                 guard let self else { return }
                 self.isAwaitingHistoryReplay = false
-                guard !self.terminated, !self.isConnectionAttemptCancelled, self.process.shellPid == 0 else { return }
-                self.startProcess(launch)
+                guard self.launchRevision == revision, !self.terminated, !self.isConnectionAttemptCancelled, self.process.shellPid == 0 else { return }
+                self.startProcess(launch, attachOnly: true)
                 self.initialLaunch = nil
             }
             return
@@ -330,7 +341,7 @@ final class TerminalProcessHost {
             await self?.waitForSettledViewport()
             guard let self else { return }
             self.isAwaitingHistoryReplay = false
-            guard !self.terminated, !self.isConnectionAttemptCancelled, self.process.shellPid == 0 else { return }
+            guard self.launchRevision == revision, !self.terminated, !self.isConnectionAttemptCancelled, self.process.shellPid == 0 else { return }
             self.session.receive(output)
             self.session.receive(restoration.notice())
             self.startProcess(self.initialLaunch ?? launch)
@@ -365,12 +376,30 @@ final class TerminalProcessHost {
         if process.shellPid > 0 { process.write(data) } else { pendingInitialInput = data }
     }
 
-    /// Prints a dim divider into the same terminal and starts the command again.
+    /// Reconnects without repeating one-time input or startup commands.
     /// Nothing on screen is lost; the new connection continues below the old output.
-    func restart(notice: String) {
-        guard let launch else { return }
+    func restart(notice: String, intent: TerminalLaunchIntent = .manualReconnect) {
+        guard let launch, !terminated else { return }
+        launchRevision = UUID()
+        let revision = launchRevision
+        pendingInitialInput = nil
+        initialLaunch = nil
+        holdsRestoredSSH = false
+        attachmentRetry?.cancel()
+        attachmentRetry = nil
+        attachmentFailures = 0
+        attachedAt = nil
+        launchIntent = intent
         isConnectionAttemptCancelled = false
         hasStarted = true
+        if intent == .attachOnly || (launch.integratesRemoteShell && persistentSessionID.map(TerminalSessionConnection.hasSession) == true) {
+            // 客户端断开时保留后台 SSH 和转发，不向仍在运行的 helper 发送终止帧。
+            process.detach()
+            commandBridge?.isPreserved = true
+            cancelForwarding = nil
+            startProcess(launch, attachOnly: true)
+            return
+        }
         guard process.isHosted else {
             process.terminate()
             session.receive("\r\n\u{1b}[2m— \(notice) —\u{1b}[0m\r\n")
@@ -379,7 +408,7 @@ final class TerminalProcessHost {
         }
         process.terminate { [weak self] in
             Task { @MainActor in
-                guard let self, !self.terminated, !self.isConnectionAttemptCancelled else { return }
+                guard let self, self.launchRevision == revision, !self.terminated, !self.isConnectionAttemptCancelled else { return }
                 self.session.receive("\r\n\u{1b}[2m— \(notice) —\u{1b}[0m\r\n")
                 self.startProcess(launch)
             }
@@ -387,11 +416,26 @@ final class TerminalProcessHost {
     }
 
     func cancelConnectionAttempt() {
+        attachmentRetry?.cancel()
         isConnectionAttemptCancelled = true
+        launchRevision = UUID()
+        pendingInitialInput = nil
+        initialLaunch = nil
         remotePreparation?.cancel()
         remotePreparation = nil
-        process.terminate()
-        cancelForwarding?(); cancelForwarding = nil
+        if isAttaching || process.reattached {
+            commandBridge?.isPreserved = true
+            process.detach()
+        } else {
+            // 握手中的连接可能接回了原进程，不能提前清理它的转发或命令通道。
+            if process.isHosted && attachedAt == nil {
+                commandBridge?.isPreserved = true
+            } else {
+                cancelForwarding?()
+            }
+            process.terminate(preservingAttached: true)
+        }
+        cancelForwarding = nil
         commandBridge = nil
     }
 
@@ -403,6 +447,7 @@ final class TerminalProcessHost {
 
     func terminate(completion: @escaping () -> Void = {}) {
         terminated = true
+        attachmentRetry?.cancel()
         remotePreparation?.cancel()
         remotePreparation = nil
         cancelForwarding?(); cancelForwarding = nil
@@ -434,13 +479,46 @@ final class TerminalProcessHost {
         let isExistingSession = persistentSessionID.map { TerminalSessionConnection.hasSession($0) } ?? false
         guard process.isHosted || isExistingSession else { terminate(); return }
         terminated = true
+        attachmentRetry?.cancel()
         remotePreparation?.cancel()
         commandBridge?.isPreserved = true
         cancelForwarding = nil
         process.detach()
     }
 
-    private func startProcess(_ launch: TerminalLaunch) {
+    // 本机通信失败不能证明子进程已退出。只接回相同 ID，不经过网络重连队列。
+    private func retryAttachment() {
+        guard !terminated, !isConnectionAttemptCancelled, let launch, attachmentRetry == nil else { return }
+        initialLaunch = nil
+        pendingInitialInput = nil
+        isAttaching = true
+        process.detach()
+        commandBridge?.isPreserved = true
+        cancelForwarding = nil
+        if isRemote && attachmentFailures == 0 { onSSHEvent?(.starting(reattaching: true)) }
+        if let attachedAt, ProcessInfo.processInfo.systemUptime - attachedAt >= SSHReconnectPolicy.stable {
+            attachmentFailures = 0
+        }
+        attachedAt = nil
+        let delays = [200, 750, 2000]
+        guard persistentSessionID != nil, attachmentFailures < delays.count else {
+            session.receive("\r\n" + String(localized: "Could not connect to the background terminal session.") + "\r\n")
+            onHostUnavailable()
+            return
+        }
+        let delay = delays[attachmentFailures]
+        attachmentFailures += 1
+        let revision = launchRevision
+        attachmentRetry = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(delay))
+            guard !Task.isCancelled, let self, self.launchRevision == revision else { return }
+            self.attachmentRetry = nil
+            self.startProcess(launch, attachOnly: true)
+        }
+    }
+
+    private func startProcess(_ launch: TerminalLaunch, attachOnly: Bool = false) {
+        guard !holdsRestoredSSH, !isConnectionAttemptCancelled, !terminated else { return }
         remotePreparation?.cancel()
         cancelForwarding?(); cancelForwarding = nil
         commandBridge = nil
@@ -448,9 +526,63 @@ final class TerminalProcessHost {
         isRemote = launch.integratesRemoteShell
         let process = TerminalProcess()
         var tracker = RemoteDirectoryTracker()
+        var classifier = SSHFailureClassifier()
+        let remote = launch.integratesRemoteShell
+        let attaching = attachOnly || launchIntent == .attachOnly || persistentSessionID.map(TerminalSessionConnection.hasSession) == true
+        isAttaching = attaching
+        attachedAt = nil
+        if attaching && persistentSessionID == nil {
+            retryAttachment()
+            return
+        }
+        process.onHostUnavailable = { [weak self, weak process] in
+            guard let self, let process, process === self.process else { return }
+            self.retryAttachment()
+        }
+        if remote {
+            Task { @MainActor [weak self, weak process] in
+                guard let self, let process, process === self.process, !self.terminated, !self.isConnectionAttemptCancelled else { return }
+                self.onSSHEvent?(.starting(reattaching: attaching))
+            }
+            // 握手附带的登录片段仅供错误分类，不能当作新输出、命令或目录通知。
+            process.onLoginTail = { [weak self, weak process] data in
+                classifier.receive(data, shell: false)
+                if classifier.isPrompt {
+                    Task { @MainActor in
+                        guard let self, let process, self.process === process, !self.isConnectionAttemptCancelled else { return }
+                        self.onSSHEvent?(.authentication)
+                    }
+                }
+            }
+            process.onRemotePTY = { [weak self, weak process] in
+                classifier.receive(Data(), shell: true)
+                Task { @MainActor in
+                    guard let self, let process, self.process === process, !self.isConnectionAttemptCancelled else { return }
+                    self.onSSHEvent?(.shell)
+                }
+            }
+            process.onPasswordPrompt = { [weak self, weak process] entering in
+                Task { @MainActor in
+                    guard let self, let process, process === self.process else { return }
+                    self.onSSHEvent?(entering ? .authentication : .authenticationEnded)
+                }
+            }
+        }
         if let persistentSessionID { TerminalProgramStatus.shared.setWorking(false, sessionID: persistentSessionID) }
         process.onOutput = { [weak self, weak process, session] data in
             let events = tracker.receive(data)
+            if remote {
+                let wasPrompt = classifier.isPrompt
+                let hadShell = classifier.hasShell
+                classifier.receive(data, shell: tracker.hasPrompt || events.contains { if case .directory = $0 { return true }; return false })
+                if (!hadShell && classifier.hasShell) || (!wasPrompt && classifier.isPrompt) {
+                    let event: SSHSessionEvent = classifier.hasShell ? .shell : .authentication
+                    Task { @MainActor in
+                        guard let self, let process, process === self.process else { return }
+                        self.onSSHEvent?(event)
+                    }
+                }
+            }
             // 要赶在终端引擎回 DA 之前；Pi 收到 DA 就不再等这个回复。
             if events.contains(.programStatusQuery) { process?.write(Data("\u{1b}]7501;?\u{1b}\\".utf8)) }
             session.receive(data)
@@ -473,7 +605,10 @@ final class TerminalProcessHost {
                 Task { @MainActor in
                     guard let self, let process, self.process === process else { return }
                     self.remoteWorkingDirectory = path
-                    self.onRemoteDirectory?(path)
+                    // 历史目录只供恢复路径使用，不能证明新 SSH 已完成认证。
+                    if let id = self.persistentSessionID {
+                        TerminalActivity.shared.model?.noteWorkingDirectory(path, forSession: id, live: false)
+                    }
                 }
             }
         }
@@ -487,8 +622,12 @@ final class TerminalProcessHost {
             }
         }
         process.onExit = { [weak self, weak process] code in
-            guard let self, let process, process === self.box.process else { return }
+            guard let self, let process, process === self.box.process, !self.terminated, !self.isConnectionAttemptCancelled else { return }
             let lived = ProcessInfo.processInfo.systemUptime - self.startedAt
+            if remote && (code == nil || code == 255) {
+                let cause = classifier.interruption(code: code, elapsed: lived)
+                self.onSSHEvent?(process.sshInterruption ?? .failure(cause, signal: nil))
+            }
             self.onExit?(code, lived)
         }
         box.process = process
@@ -501,31 +640,67 @@ final class TerminalProcessHost {
                 environment = environment.filter { !$0.hasPrefix("NATTY_QC_") } + bridge.environment
             }
         }
-        if let persistentSessionID, TerminalSessionConnection.hasSession(persistentSessionID) {
+        if attaching, let persistentSessionID {
+            pendingInitialInput = nil
             if launch.integratesRemoteShell, let bridge = RemoteCommandBridge(sessionID: persistentSessionID) {
                 commandBridge = bridge
                 if let arguments = RemoteShellIntegration.cancellationArguments(arguments: launch.args, socket: bridge.socketPath, token: bridge.token) {
                     restoreForwardingCancellation(arguments)
                 }
             }
+            spawn(process, launch: launch, arguments: launch.args, environment: environment, attachOnly: true)
+            return
+        }
+        guard remote, let separator = launch.args.firstIndex(of: "--"), launch.args.indices.contains(separator + 1) else {
             spawn(process, launch: launch, arguments: launch.args, environment: environment)
             return
         }
-        if launch.integratesRemoteShell, let resources = Bundle.main.resourcePath, let bridge = RemoteCommandBridge(sessionID: persistentSessionID) {
-            let childEnvironment = environment
-            remotePreparation = Task { [weak self, weak process] in
+        let alias = launch.args[separator + 1]
+        let childEnvironment = environment
+        remotePreparation = Task { [weak self, weak process] in
+            let config = try? await SSHConfigurationResolver.shared.resolve(alias: alias, environment: childEnvironment)
+            guard !Task.isCancelled, let self, let process, self.process === process,
+                  !self.terminated, !self.isConnectionAttemptCancelled else { return }
+            var arguments = launch.args
+            if let config {
+                self.onSSHEvent?(.configured(config))
+                let explicit = TerminalActivity.shared.model?.host(alias)?.hasExplicitKeepalive ?? true
+                arguments.insert(contentsOf: SSHConnectionSettings.options(config, automatic: self.launchIntent == .automaticRetry,
+                                                                            hasExplicitKeepalive: explicit), at: 0)
+            }
+            // 只有主动新建的终端可以执行登录附带命令。手动重连也只打开普通 shell。
+            switch self.launchIntent.loginOptions(for: config) {
+            case .failure(let failure):
+                self.onSSHEvent?(.failure(failure, signal: nil))
+                self.onExit?(255, 0)
+                return
+            case .success(let options):
+                arguments.insert(contentsOf: options, at: 0)
+            }
+            if let config, let resources = Bundle.main.resourcePath,
+               let bridge = RemoteCommandBridge(sessionID: self.persistentSessionID) {
+                let base = arguments
                 let prepared = await Task.detached {
-                    RemoteShellIntegration.prepare(arguments: launch.args, environment: childEnvironment,
-                                                   resources: resources, socket: bridge.socketPath, token: bridge.token)
+                    RemoteShellIntegration.prepare(arguments: base, environment: childEnvironment,
+                                                   resources: resources, socket: bridge.socketPath, token: bridge.token,
+                                                   ordinaryShell: !config.hasRemoteCommand)
                 }.value
-                guard !Task.isCancelled, let self, let process, self.process === process, !self.terminated else { return }
+                guard !Task.isCancelled, self.process === process, !self.terminated, !self.isConnectionAttemptCancelled else { return }
                 if let prepared {
                     self.commandBridge = bridge
                     self.restoreForwardingCancellation(prepared.cancelArguments)
+                    arguments = prepared.arguments
                 }
-                self.spawn(process, launch: launch, arguments: prepared?.arguments ?? launch.args, environment: childEnvironment)
             }
-        } else { spawn(process, launch: launch, arguments: launch.args, environment: environment) }
+            let isAllowed = await self.permitsLaunch()
+            guard !Task.isCancelled, self.process === process, !self.terminated, !self.isConnectionAttemptCancelled else { return }
+            guard isAllowed else {
+                self.cancelForwarding = nil
+                self.commandBridge = nil
+                return
+            }
+            self.spawn(process, launch: launch, arguments: arguments, environment: childEnvironment)
+        }
     }
 
     private func restoreForwardingCancellation(_ arguments: [String]) {
@@ -541,7 +716,7 @@ final class TerminalProcessHost {
         }
     }
 
-    private func spawn(_ process: TerminalProcess, launch: TerminalLaunch, arguments: [String], environment: [String]) {
+    private func spawn(_ process: TerminalProcess, launch: TerminalLaunch, arguments: [String], environment: [String], attachOnly: Bool = false) {
         let size = box.size()
         if let persistentSessionID {
             // 新 PTY 的历史只进入终端解析器，不进入 shell 输入；接回已有会话时忽略它。
@@ -550,15 +725,18 @@ final class TerminalProcessHost {
                 .replacingOccurrences(of: "\n", with: "\r\n")
             process.startHosted(sessionID: persistentSessionID, executable: launch.executable, args: arguments,
                 environment: environment, directory: launch.directory, columns: size.columns, rows: size.rows,
-                initialOutput: Data(history.utf8), scrollbackBytes: TerminalSettings.load().scrollbackLimitMB * 1_000_000) { [weak self, weak process] isReady in
+                initialOutput: Data(history.utf8), scrollbackBytes: TerminalSettings.load().scrollbackLimitMB * 1_000_000,
+                attachOnly: attachOnly) { [weak self, weak process] isReady in
                 Task { @MainActor in
-                    guard let self, let process, self.process === process, !self.terminated else { return }
+                    guard let self, let process, self.process === process, !self.terminated, !self.isConnectionAttemptCancelled else { return }
                     if isReady {
+                        self.attachedAt = ProcessInfo.processInfo.systemUptime
+                        if process.reattached { self.pendingInitialInput = nil }
+                        if self.isRemote { self.onSSHEvent?(.ready(reattached: process.reattached)) }
                         self.updateHostedColors()
                         if let pending = self.pendingInitialInput { process.write(pending); self.pendingInitialInput = nil }
                     } else {
-                        self.session.receive("\r\n" + String(localized: "Could not connect to the background terminal session.") + "\r\n")
-                        self.onExit?(nil, ProcessInfo.processInfo.systemUptime - self.startedAt)
+                        self.retryAttachment()
                     }
                 }
             }
@@ -566,6 +744,7 @@ final class TerminalProcessHost {
         }
         process.start(executable: launch.executable, args: arguments, environment: environment, directory: launch.directory,
                       columns: size.columns, rows: size.rows)
+        if isRemote { onSSHEvent?(.ready(reattached: false)) }
         if let pendingInitialInput {
             process.write(pendingInitialInput)
             self.pendingInitialInput = nil
@@ -747,29 +926,29 @@ enum SSHTerminalRegistry {
 
     static func quickCommandReady(_ id: String) async -> Bool {
         guard let view = views[id], !view.hasMarkedText(), let host = view.processHost,
-              host.process.shellIsForeground, let bridge = host.commandBridge else { return false }
+              !host.process.isPasswordInput, host.process.shellIsForeground, let bridge = host.commandBridge else { return false }
         let process = host.process, revision = host.process.commandInputRevision
         guard await bridge.query() else { return false }
-        return views[id] === view && host.process === process && !view.hasMarkedText() && host.process.shellIsForeground
+        return views[id] === view && host.process === process && !view.hasMarkedText() && !process.isPasswordInput && host.process.shellIsForeground
             && host.process.commandInputRevision == revision
     }
 
     static func runQuickCommand(_ request: QuickCommandRunRequest, contextIsCurrent: () -> Bool) async throws {
         guard let id = request.context.sessionID, let view = views[id], !view.hasMarkedText(),
-              let host = view.processHost, host.process.shellIsForeground, let bridge = host.commandBridge,
+              let host = view.processHost, !host.process.isPasswordInput, host.process.shellIsForeground, let bridge = host.commandBridge,
               let directory = request.context.directory,
               (host.isRemote ? host.remoteWorkingDirectory : host.process.currentWorkingDirectory) == directory else { throw QuickCommandError.unavailable }
         let process = host.process, revision = host.process.commandInputRevision
         guard process.identity == request.context.processID else { throw QuickCommandError.changedTarget }
         guard await bridge.query(), views[id] === view, host.process === process, !view.hasMarkedText(),
-              host.process.commandInputRevision == revision, host.process.shellIsForeground else { throw QuickCommandError.unavailable }
+              host.process.commandInputRevision == revision, !process.isPasswordInput, host.process.shellIsForeground else { throw QuickCommandError.unavailable }
         guard contextIsCurrent() else { throw QuickCommandError.changedTarget }
         let needsWakeup = try await bridge.run(id: request.id, script: request.currentShellCommand, expectedDirectory: directory)
         if needsWakeup {
             // Wake only the process that acknowledged this request. The socket
             // owns the command; this NUL merely lets ZLE accept it outside its
             // fd callback, so resize cannot redraw a prompt over running output.
-            guard host.process === process, views[id] === view else { throw QuickCommandError.uncertain }
+            guard host.process === process, !process.isPasswordInput, views[id] === view else { throw QuickCommandError.uncertain }
             process.write(Data([0]))
         }
     }
@@ -785,11 +964,11 @@ enum SSHTerminalRegistry {
     /// 公共指令只走文本粘贴；换行文本沿用已有的粘贴确认。
     @discardableResult
     static func pasteLibraryText(_ text: String, into id: String) -> Bool {
-        guard let view = views[id], let identity = view.processHost?.process.identity else { return false }
+        guard let view = views[id], let process = view.processHost?.process, !process.isPasswordInput else { return false }
         view.window?.makeFirstResponder(view)
         guard text.contains("\n") || text.contains("\r") else { return view.paste(text: text) }
         view.confirmTextPaste(text) { [weak view] allow in
-            guard allow, let view, view.processHost?.process.identity == identity else { return }
+            guard allow, let view, view.processHost?.process === process, !process.isPasswordInput else { return }
             _ = view.paste(text: text)
         }
         return true
@@ -812,11 +991,12 @@ enum SSHTerminalRegistry {
         else if !closedIDs.contains(id) { cancelledConnectionIDs.insert(id) }
     }
 
-    /// Starts the same command again inside the same terminal. False when the view is gone.
+    /// 重新连接时只使用原始登录参数，未挂载时由模型安排下次启动。
     @discardableResult
-    static func restart(_ id: String, notice: String) -> Bool {
+    static func restart(_ id: String, notice: String, intent: TerminalLaunchIntent = .manualReconnect) -> Bool {
+        cancelledConnectionIDs.remove(id)
         guard let host = views[id]?.processHost else { return false }
-        host.restart(notice: notice)
+        host.restart(notice: notice, intent: intent)
         return true
     }
 }
@@ -1733,6 +1913,11 @@ struct SSHTerminalView: NSViewRepresentable {
     var canFocus: () -> Bool = { true }
     /// Asked once when the process first starts. Its text goes to the pty, where it waits
     /// until the shell reads it, as if typed ahead.
+    var holdsRestoredSSH = false
+    var launchIntent: TerminalLaunchIntent = .new
+    var onHostUnavailable: () -> Void = {}
+    var permitsLaunch: @MainActor () async -> Bool = { true }
+    var onSSHEvent: (SSHSessionEvent) -> Void = { _ in }
     var takeInitialInput: () -> String? = { nil }
     /// Consumed only for a new SSH terminal. Never enters its stdin or its reconnect launch.
     var takeRemoteStartupCommand: () -> String? = { nil }
@@ -1829,6 +2014,11 @@ struct SSHTerminalView: NSViewRepresentable {
         view.sessionID = sessionID
         view.processHost = host
         view.eventRelay.terminal = view
+        host.holdsRestoredSSH = holdsRestoredSSH
+        host.launchIntent = launchIntent
+        host.onHostUnavailable = onHostUnavailable
+        host.permitsLaunch = permitsLaunch
+        host.onSSHEvent = onSSHEvent
         host.onRemoteDirectory = { [weak view] path in view?.eventRelay.terminalDidChangeWorkingDirectory(path) }
         host.onRemoteCommand = { [weak view] event in view?.eventRelay.terminalDidReportRemoteCommand(event) }
         view.delegate = view.eventRelay
@@ -1837,19 +2027,19 @@ struct SSHTerminalView: NSViewRepresentable {
         view.configuration = TerminalSurfaceOptions(backend: .inMemory(host.session), fontSize: initialFontSize)
         let launch = Self.launch(alias: alias, directory: directory, environment: environment, remoteDirectory: remoteDirectory)
         var initialLaunch: TerminalLaunch?
-        if !alias.isEmpty, let command = takeRemoteStartupCommand() {
+        if launchIntent == .new, !alias.isEmpty, let command = takeRemoteStartupCommand() {
             var first = launch
             first.args = SSHCommand.arguments(alias: alias, remoteDirectory: remoteDirectory, startupCommand: command)
             initialLaunch = first
         }
-        if alias.isEmpty, let command = takeLocalStartupCommand() {
+        if launchIntent == .new, alias.isEmpty, let command = takeLocalStartupCommand() {
             var first = launch
             first.executable = "/bin/sh"
             first.args = ["-c", command]
             initialLaunch = first
         }
         host.start(launch, initialLaunch: initialLaunch, restoration: restoration)
-        if let input = takeInitialInput() {
+        if launchIntent == .new, let input = takeInitialInput() {
             host.sendInitialInput(input)
         }
         return view

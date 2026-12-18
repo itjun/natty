@@ -19,7 +19,9 @@
 		0E4C3D038FB62FF65332F364 /* HostPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CA6C4EE9C7C9A8AA4EEFFE6 /* HostPicker.swift */; };
 		0F0ACA647FBA434BE24B988B /* FileWorkspaceState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 95C36458DC670DCA8E48BBB2 /* FileWorkspaceState.swift */; };
 		0FDEF810C1C3F391F121D938 /* CommandFinishedPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3A1C6710CB9C7C3E81BA1CA /* CommandFinishedPolicy.swift */; };
+		1393EEF8FE6B56AD5B0411C6 /* SSHConnectionSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E30B576E848E3363D759AE6 /* SSHConnectionSettings.swift */; };
 		1590F5E1B64AB72FE49228AA /* FileTypeIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A15087ED4C800FB787C7935 /* FileTypeIcon.swift */; };
+		1679454533DE35ABF58F0128 /* SSHFailureClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 05F07F081A28DF4E94BF88E4 /* SSHFailureClassifier.swift */; };
 		171FA53FBB532A9C89A582D2 /* TerminalPanelIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2548D57113F44625EE73921D /* TerminalPanelIcon.swift */; };
 		179D1AC1FDF829AF2B139339 /* SwiftCMark.LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 6498AF8FF7F6F1F6FA15AB1E /* SwiftCMark.LICENSE.txt */; };
 		1AB34CD85C44F936F95EF9E6 /* GhosttyThemes in Resources */ = {isa = PBXBuildFile; fileRef = 01B330BB45D9F1BE26C955C1 /* GhosttyThemes */; };
@@ -74,6 +76,7 @@
 		64DF3848E34679862B86B27A /* NattyApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C5F1071B905E743824BE4C2 /* NattyApp.swift */; };
 		65F8DE9F3B0AFF99BB8A6F3E /* FileTabDrag.swift in Sources */ = {isa = PBXBuildFile; fileRef = D05BB20C1D2943A825D5B112 /* FileTabDrag.swift */; };
 		66D75F80A6BFBBF6AEEB7F1E /* macaron-original-mark.png in Resources */ = {isa = PBXBuildFile; fileRef = 50C011D34474D1E4198E2D3E /* macaron-original-mark.png */; };
+		6A13183DB4C6C735F3295F2F /* SSHConnectionCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B58C4968A24E144B3713191E /* SSHConnectionCoordinator.swift */; };
 		6BD796BFA8C782AAAC82CA82 /* WindowDragArea.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3511ECECB32F58816662D4E /* WindowDragArea.swift */; };
 		6D0D5D9750BD0974CA0E7515 /* SymbolsNerdFont-LICENSE.txt in Resources */ = {isa = PBXBuildFile; fileRef = 5A7A3768A98AF189B91D6DA8 /* SymbolsNerdFont-LICENSE.txt */; };
 		6DC66901D8465B93527FC7A2 /* TerminalProgramIcon.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36F1A630E35F74FDC66032E3 /* TerminalProgramIcon.swift */; };
@@ -88,6 +91,7 @@
 		7E9B5AF64889D72190EF58E2 /* QuickCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 82D1BD2C3C58B1E66A9E8617 /* QuickCommand.swift */; };
 		847A697A8010B74332114801 /* TerminalPlatformIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA576C7AEC95C6E9477085F7 /* TerminalPlatformIntegration.swift */; };
 		84AA2B735791B4AB55C2B8CA /* TerminalCommandLine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0535CED51F46CCF6A4F0CBF3 /* TerminalCommandLine.swift */; };
+		86BC7D89FF1E3B9BD82869F2 /* SSHNetworkPath.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71714ACE5F902F9BBE9C11E4 /* SSHNetworkPath.swift */; };
 		87399565FE88F2E9D083EE21 /* TerminalThemes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 86F767B7FE75A27DB8E38E25 /* TerminalThemes.swift */; };
 		8758D9EA14BF88DF7E84339D /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 82EA13EB1D3C3A919C37AF77 /* Localizable.xcstrings */; };
 		890A941F15E65671BBE1F133 /* DragDrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 534F76CC1238E5236F0F1C1A /* DragDrop.swift */; };
@@ -105,6 +109,7 @@
 		9A221E9DA69EC571A70DBB2A /* Natty.sdef in Resources */ = {isa = PBXBuildFile; fileRef = 094DB651573D7CEF25DBFC0A /* Natty.sdef */; };
 		9B09D14B90BA86C04457BCF6 /* TerminalFind.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0AFD85172BAF5B6E89A2120 /* TerminalFind.swift */; };
 		9CA8B1CDCE50E23C94418B27 /* RemoteCommandBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F535BFB1ABD57BFA874D6A3 /* RemoteCommandBridge.swift */; };
+		9E2F4C72707BF8A67ECA001B /* SSHConnectionDiagnostics.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFD1FCEF0D43A6C4787AFD8A /* SSHConnectionDiagnostics.swift */; };
 		A43DA9DF59A14899ED6AB6B0 /* AppUpdateController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4A744D74CB0E16700BC3D763 /* AppUpdateController.swift */; };
 		A6FD563BBFE713CF9434E3A6 /* TerminalCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68CE9A1568CDFF8C05AC03A7 /* TerminalCommands.swift */; };
 		A7253A849EE0B1D659E3A3D8 /* TerminalSettingsPage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8C25EB98330C462417FBD6B9 /* TerminalSettingsPage.swift */; };
@@ -165,6 +170,7 @@
 		01B330BB45D9F1BE26C955C1 /* GhosttyThemes */ = {isa = PBXFileReference; lastKnownFileType = folder; name = GhosttyThemes; path = Resources/GhosttyThemes; sourceTree = SOURCE_ROOT; };
 		04334A6E8B48596C72927285 /* FilePreviewPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilePreviewPane.swift; sourceTree = "<group>"; };
 		0535CED51F46CCF6A4F0CBF3 /* TerminalCommandLine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalCommandLine.swift; sourceTree = "<group>"; };
+		05F07F081A28DF4E94BF88E4 /* SSHFailureClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHFailureClassifier.swift; sourceTree = "<group>"; };
 		0677F43F28DE073FF10050F0 /* ghostty-source.svg */ = {isa = PBXFileReference; path = "ghostty-source.svg"; sourceTree = "<group>"; };
 		06D9B473AE554F193000FAAE /* ScriptingReplyBridge.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ScriptingReplyBridge.h; sourceTree = "<group>"; };
 		07FF64CEF33DA66411E4AF05 /* RemoteShellIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteShellIntegration.swift; sourceTree = "<group>"; };
@@ -224,6 +230,7 @@
 		56B4A67D08B6DABE53191D85 /* FilePreviewPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilePreviewPolicy.swift; sourceTree = "<group>"; };
 		5845D01F2FCBD5215CF67BCB /* PaneLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PaneLayout.swift; sourceTree = "<group>"; };
 		5A7A3768A98AF189B91D6DA8 /* SymbolsNerdFont-LICENSE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "SymbolsNerdFont-LICENSE.txt"; sourceTree = "<group>"; };
+		5E30B576E848E3363D759AE6 /* SSHConnectionSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHConnectionSettings.swift; sourceTree = "<group>"; };
 		5ECDAAA12BD684EFAD7D7981 /* LocalCommandBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalCommandBridge.swift; sourceTree = "<group>"; };
 		6242468EE8B6E931751259D2 /* ScriptingReplyBridge.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = ScriptingReplyBridge.m; sourceTree = "<group>"; };
 		635720F0FC0D9101056C1087 /* FamilyMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FamilyMenu.swift; sourceTree = "<group>"; };
@@ -231,6 +238,7 @@
 		68CE9A1568CDFF8C05AC03A7 /* TerminalCommands.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalCommands.swift; sourceTree = "<group>"; };
 		6F535BFB1ABD57BFA874D6A3 /* RemoteCommandBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteCommandBridge.swift; sourceTree = "<group>"; };
 		70E7976AF0B4B7A4C1D0AA15 /* HostInformationView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostInformationView.swift; sourceTree = "<group>"; };
+		71714ACE5F902F9BBE9C11E4 /* SSHNetworkPath.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHNetworkPath.swift; sourceTree = "<group>"; };
 		71ED6276BF85A33B534849B6 /* DropZoneLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DropZoneLayout.swift; sourceTree = "<group>"; };
 		731B28910CE9ADF305CA7F68 /* TransferToast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TransferToast.swift; sourceTree = "<group>"; };
 		7557D86F06F2D50CA6B6E34C /* natty-icon.svg */ = {isa = PBXFileReference; path = "natty-icon.svg"; sourceTree = "<group>"; };
@@ -269,9 +277,11 @@
 		B123AA70814EBB92F874AD98 /* FamilyControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FamilyControls.swift; sourceTree = "<group>"; };
 		B1712F71CB458B7F69E543F9 /* WindowTitleSync.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowTitleSync.swift; sourceTree = "<group>"; };
 		B3FBAAD22EDF65B88F84C056 /* AppUpdateSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdateSettings.swift; sourceTree = "<group>"; };
+		B58C4968A24E144B3713191E /* SSHConnectionCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHConnectionCoordinator.swift; sourceTree = "<group>"; };
 		B5C7319F06010D229C09D7C3 /* FileIcons-NOTICE.txt */ = {isa = PBXFileReference; lastKnownFileType = text; path = "FileIcons-NOTICE.txt"; sourceTree = "<group>"; };
 		B8F47C849228B2288B46A819 /* TerminalEvents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalEvents.swift; sourceTree = "<group>"; };
 		BB4566769DC901AB90F9B046 /* TerminalSessionConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalSessionConnection.swift; sourceTree = "<group>"; };
+		BFD1FCEF0D43A6C4787AFD8A /* SSHConnectionDiagnostics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHConnectionDiagnostics.swift; sourceTree = "<group>"; };
 		C088AB2B49B5968A4E897391 /* natty */ = {isa = PBXFileReference; path = natty; sourceTree = "<group>"; };
 		C7E32FF52789DFEBE798D08A /* AppNotification.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppNotification.swift; sourceTree = "<group>"; };
 		C7FCD550557FDCAB89FBB1AA /* KeyboardShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardShortcuts.swift; sourceTree = "<group>"; };
@@ -454,7 +464,12 @@
 				F4AFDEA929702C30296DB091 /* SidebarMenus.swift */,
 				0EE723B303C9058A6CE300FF /* SSHConfig.swift */,
 				D4077D0DE8C90D905717E054 /* SSHConfigurationResolver.swift */,
+				B58C4968A24E144B3713191E /* SSHConnectionCoordinator.swift */,
+				BFD1FCEF0D43A6C4787AFD8A /* SSHConnectionDiagnostics.swift */,
+				5E30B576E848E3363D759AE6 /* SSHConnectionSettings.swift */,
+				05F07F081A28DF4E94BF88E4 /* SSHFailureClassifier.swift */,
 				F78F5F9985328420D76902B2 /* SSHLaunch.swift */,
+				71714ACE5F902F9BBE9C11E4 /* SSHNetworkPath.swift */,
 				16500407CABE2686B7A57F9C /* SystemIntegrationSettingsPage.swift */,
 				D592CC5714316C847E83E87D /* TerminalAssociations.swift */,
 				AF3285BD1999CC6F66308928 /* TerminalAutomation.swift */,
@@ -782,7 +797,12 @@
 				76B0DB145FB00205B9AA6583 /* RemoteShellIntegration.swift in Sources */,
 				6387AF34335E4A8E8B8924BF /* SSHConfig.swift in Sources */,
 				1B0B667279164A08E91A858A /* SSHConfigurationResolver.swift in Sources */,
+				6A13183DB4C6C735F3295F2F /* SSHConnectionCoordinator.swift in Sources */,
+				9E2F4C72707BF8A67ECA001B /* SSHConnectionDiagnostics.swift in Sources */,
+				1393EEF8FE6B56AD5B0411C6 /* SSHConnectionSettings.swift in Sources */,
+				1679454533DE35ABF58F0128 /* SSHFailureClassifier.swift in Sources */,
 				5F23A5E67E58140575F53A13 /* SSHLaunch.swift in Sources */,
+				86BC7D89FF1E3B9BD82869F2 /* SSHNetworkPath.swift in Sources */,
 				BD7C600FDEE541B4E12C0145 /* ScriptingReplyBridge.m in Sources */,
 				467CDC4D6DCCDB645A8CEE29 /* ServiceProvider.swift in Sources */,
 				21AB0C474B2C9D2EDC76C7DE /* SettingsView.swift in Sources */,

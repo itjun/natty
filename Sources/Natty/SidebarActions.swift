@@ -95,12 +95,8 @@ enum SidebarActions {
             }),
             .separator,
             FamilyMenuItem(title: String(localized: "Reconnect Disconnected Terminals"),
-                enabled: model.tabs(in: workspace).contains { $0.hasTerminal && !$0.isLocal && $0.exited && !$0.reconnecting }, action: {
-                    for id in ids {
-                        guard let current = currentTab(id, model: model), !current.isLocal,
-                              current.exited, !current.reconnecting else { continue }
-                        model.reconnect(id)
-                    }
+                enabled: model.tabs(in: workspace).contains { $0.hasTerminal && !$0.isLocal && $0.exited }, action: {
+                    model.reconnectWorkspace(workspace.id)
                 }),
             .separator,
             FamilyMenuItem(title: String(localized: "Dissolve Workspace…"), action: {

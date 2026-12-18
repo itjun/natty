@@ -341,6 +341,11 @@ enum TerminalRestorationTests {
         let agentTab = try JSONDecoder().decode(SessionSnapshot.Tab.self, from: Data("{\"id\":\"\(UUID())\",\"directory\":\"/tmp\",\"agentConversation\":{\"kind\":\"pi\",\"sessionID\":\"legacy\"}}".utf8))
         let encodedTab = try JSONEncoder().encode(agentTab)
         expect(!String(decoding: encodedTab, as: UTF8.self).contains("agentConversation"), "Legacy Agent metadata is ignored and never restored or persisted")
+        let paused = SessionSnapshot.Tab(id: UUID(), alias: "fixture", pausedSSH: "cancelled",
+                                         isAttachOnly: true, requiresVPN: true)
+        let restored = try JSONDecoder().decode(SessionSnapshot.Tab.self, from: JSONEncoder().encode(paused))
+        expect(restored.isAttachOnly == true && restored.requiresVPN == true && restored.pausedSSH == "cancelled",
+               "保留会话的重启必须记住接回限制、VPN 依赖和取消状态")
         let date = Date(timeIntervalSince1970: 0)
         var saved = SessionSnapshot(tabs: [], workspaces: [], windows: [], keyWindow: nil, departedAt: date)
         let decoded = try JSONDecoder().decode(SessionSnapshot.self, from: JSONEncoder().encode(saved))

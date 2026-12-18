@@ -237,7 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return nil
             }
             if chord == AppShortcuts.chord(for: .reconnect), window.section == .terminals,
-               let tab = model.selectedTab(in: window), tab.showsDisconnected {
+               let tab = model.selectedTab(in: window), tab.exited {
                 if tab.isLocal { model.reopenLocalTerminal(tab.id) } else { model.reconnect(tab.id) }
                 return nil
             }

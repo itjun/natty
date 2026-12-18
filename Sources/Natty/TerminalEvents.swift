@@ -85,7 +85,7 @@ final class TerminalEventRelay: TerminalSurfaceLifecycleDelegate,
     /// OSC 7.
     func terminalDidChangeWorkingDirectory(_ path: String) {
         guard let sessionID = terminal?.sessionID else { return }
-        TerminalActivity.shared.model?.noteWorkingDirectory(path, forSession: sessionID)
+        TerminalActivity.shared.model?.noteWorkingDirectory(path, forSession: sessionID, live: false)
     }
 
     /// OSC 133 and the command title, parsed from a remote session's output.

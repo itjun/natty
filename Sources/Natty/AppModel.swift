@@ -37,6 +37,21 @@ struct TerminalPanelRow: Identifiable, Equatable {
     var isSplit: Bool { leafIDs.count > 1 }
 }
 
+enum TerminalLaunchIntent: Equatable {
+    case new, restore, attachOnly, manualReconnect, automaticRetry
+
+    func loginOptions(for configuration: ResolvedSSHConfiguration?) -> Result<[String], SSHFailure> {
+        switch self {
+        case .new: return .success([])
+        case .attachOnly: return .failure(.helper)
+        case .restore, .automaticRetry, .manualReconnect:
+            guard let configuration else { return .failure(.configuration) }
+            if configuration.hasRemoteCommand && self != .manualReconnect { return .failure(.remoteCommand) }
+            return .success(["-o", "RemoteCommand=none", "-o", "PermitLocalCommand=no"])
+        }
+    }
+}
+
 struct TerminalTab: Identifiable, Equatable {
     let id: UUID
     var alias: String?
@@ -46,14 +61,29 @@ struct TerminalTab: Identifiable, Equatable {
     var exited: Bool
     /// Auto-reconnects already started after the latest disconnect streak.
     var reconnectAttempts: Int = 0
-    /// Waiting for or starting an automatic reconnect.
+    /// Waiting in the retry queue. A process in startup is tracked by connectionNotice.
     var reconnecting: Bool = false
-    var connectionNotice: TerminalConnectionNotice? = nil
+    var connectionNotice: SSHConnectionState?
+    var retryDeadline: Date?
+    var canCancelSSH: Bool {
+        !isLocal && (reconnecting || connectionNotice?.isStarting == true ||
+            (connectionNotice == .interactive && launchIntent == .automaticRetry))
+    }
+    var canRunCommands: Bool {
+        guard !exited, !reconnecting else { return false }
+        if isLocal { return true }
+        switch connectionNotice {
+        case nil, .connected, .recovered: return true
+        case .interactive: return launchIntent == .attachOnly
+        default: return false
+        }
+    }
     var content: PaneContent = .terminal
     /// Remote shell directory last reported through OSC 7, retained across launches.
     var remoteDirectory: String? = nil
     /// One-time startup marker for a terminal reopened from the saved app session.
     var restoration: TerminalRestoration? = nil
+    var launchIntent: TerminalLaunchIntent = .new
     /// One-launch automation overrides; commands and environment are never restored from disk.
     var creationEnvironment: [String] = []
     var creationFontSize: Float? = nil
@@ -133,6 +163,7 @@ final class AppModel: ObservableObject {
     /// Set once the saved terminals are back (or there were none).
     private var sessionRestored = false
     private var isRestoringSession = false
+    private var isEndingSessions = false
     /// 启动期间可能连续收到激活和重新打开通知，合并为一次空窗口检查。
     private var isReopenPending = false
     /// 打开请求可能正在等待登录环境，此时即使还没插入标签也不能补开默认终端。
@@ -148,19 +179,11 @@ final class AppModel: ObservableObject {
     /// One-time remote commands for quick-command terminals. Never persisted or repeated.
     private var pendingRemoteStartupCommands: [UUID: String] = [:]
     private var pendingLocalStartupCommands: [UUID: String] = [:]
-    /// Delayed auto-reconnect work keyed by tab.
-    private var autoReconnectTasks: [UUID: Task<Void, Never>] = [:]
-    /// Clears the reconnect counter once a session has stayed up briefly.
-    private var stableConnectionTasks: [UUID: Task<Void, Never>] = [:]
     private var networkRecoveryMonitor: NetworkRecoveryMonitor?
-    private var connectionsAwaitingNetworkRecovery = Set<UUID>()
+    lazy var sshConnections = SSHConnectionCoordinator(model: self)
     /// Reserve a cwd synchronously while its shell environment is loading.
     private var pendingLocalOpens = Set<String>()
 
-    static let maxAutoReconnectAttempts = 3
-    /// Backoff before automatic attempt 1, 2, 3.
-    private static let autoReconnectDelays: [TimeInterval] = [1, 3, 8]
-    private static let stableConnectionNanoseconds: UInt64 = 5_000_000_000
     private var configWatcher: SSHConfigWatcher?
 
     init() {
@@ -1267,7 +1290,8 @@ final class AppModel: ObservableObject {
         guard !sessionRestored, !isRestoringSession else { return }
         isRestoringSession = true
         if networkRecoveryMonitor == nil {
-            let monitor = NetworkRecoveryMonitor { [weak self] in self?.networkDidRecover() }
+            let monitor = NetworkRecoveryMonitor { [weak self] in self?.sshConnections.recovered() }
+            monitor.onChange = { [weak self] state in self?.sshConnections.networkChanged(state) }
             networkRecoveryMonitor = monitor
             monitor.start()
         }
@@ -1297,9 +1321,21 @@ final class AppModel: ObservableObject {
                     return nil
                 }
                 if let alias = item.alias?.trimmingCharacters(in: .whitespacesAndNewlines), !alias.isEmpty {
-                    return TerminalTab(id: item.id, alias: alias, generation: item.generation ?? 0, exited: false,
-                                       remoteDirectory: item.remoteDirectory,
-                                       restoration: TerminalRestoration(departedAt: snapshot.departedAt, outputID: item.id))
+                    let session = "\(item.id.uuidString)#\(item.generation ?? 0)"
+                    let paused = item.pausedSSH.flatMap(SSHConnectionState.init(pausedReason:))
+                    let queued = item.pendingSSH != nil && paused == nil
+                    let isLive = TerminalSessionConnection.hasSession(session)
+                    let isPaused = paused != nil && !(isLive && paused == .requiresAttention(.helper))
+                    let hold = isPaused || (queued && !isLive)
+                    // 旧版没有退出类型，无法确认原 SSH 已结束时只尝试接回。
+                    let intent: TerminalLaunchIntent = isLive || item.isAttachOnly != false ? .attachOnly : .restore
+                    var attempts = 0
+                    if hold, case .failed(let count) = paused { attempts = count }
+                    return TerminalTab(id: item.id, alias: alias, generation: item.generation ?? 0, exited: hold,
+                                       reconnectAttempts: attempts, reconnecting: hold && queued,
+                                       connectionNotice: hold ? paused : nil, remoteDirectory: item.remoteDirectory,
+                                       restoration: TerminalRestoration(departedAt: snapshot.departedAt, outputID: item.id),
+                                       launchIntent: intent)
                 }
                 if let directory = item.directory?.trimmingCharacters(in: .whitespacesAndNewlines), !directory.isEmpty {
                     return TerminalTab(
@@ -1308,7 +1344,8 @@ final class AppModel: ObservableObject {
                         directory: LocalTerminal.launchDirectory(directory),
                         generation: item.generation ?? 0,
                         exited: false,
-                        restoration: TerminalRestoration(departedAt: snapshot.departedAt, outputID: item.id)
+                        restoration: TerminalRestoration(departedAt: snapshot.departedAt, outputID: item.id),
+                        launchIntent: item.isAttachOnly == true ? .attachOnly : .restore
                     )
                 }
                 return nil
@@ -1322,6 +1359,11 @@ final class AppModel: ObservableObject {
                 return (item.id, state)
             })
             workspaces = Self.workspaces(snapshot.workspaces, keeping: live)
+            for item in snapshot.tabs {
+                guard let alias = item.alias, !alias.isEmpty else { continue }
+                sshConnections.restoreRoute(item.id, alias: alias, requiresVPN: item.requiresVPN == true)
+                if let retry = item.pendingSSH, item.pausedSSH == nil { sshConnections.restore(item.id, retry: retry) }
+            }
             syncBlocks()
             syncLooseMembers()
             for window in windows {
@@ -1374,11 +1416,14 @@ final class AppModel: ObservableObject {
         if acceptSessionWrites || !tabs.isEmpty {
             try SSHTerminalRegistry.saveOutputForApplicationExit(tabs: tabs)
         }
+        sshConnections.diagnostics.save()
         flushSession()
         if detachProcesses { SSHTerminalRegistry.detachProcessesForApplicationExit() }
     }
 
     func terminateSessionsForQuit() async {
+        isEndingSessions = true
+        flushSession()
         var sessionIDs = Set(tabs.filter(\.hasTerminal).map(\.sessionID))
         // The previous sessions may still be awaiting attachment if Quit follows launch immediately.
         if !acceptSessionWrites, let snapshot = SessionSnapshot.load() {
@@ -1417,24 +1462,37 @@ final class AppModel: ObservableObject {
 
     // MARK: - Reconnect
 
-    /// 网络恢复或切换后，给失败的连接一轮新的重试；手动取消与正常连接不受影响。
-    func networkDidRecover() {
-        guard !isQuitting else { return }
-        for index in tabs.indices {
-            guard tabs[index].hasTerminal, !tabs[index].isLocal else { continue }
-            if !tabs[index].exited {
-                // 旧网络上的连接尝试可能尚未超时；不并发启动 SSH，失败后再用新网络重试。
-                if case .connecting = tabs[index].connectionNotice {
-                    connectionsAwaitingNetworkRecovery.insert(tabs[index].id)
-                }
-                continue
-            }
-            switch tabs[index].connectionNotice {
-            case .failed, .waiting:
-                tabs[index].reconnectAttempts = 0
-                scheduleAutoReconnect(tabs[index].id)
-            default: break
-            }
+    func networkDidRecover() { sshConnections.recovered(force: true) }
+
+    func refreshNetworkAfterWake() {
+        networkRecoveryMonitor?.refresh()
+        sshConnections.refreshRoutesAfterWake()
+    }
+
+    func setSSH(_ id: UUID, _ state: SSHConnectionState, attempts: Int? = nil, deadline: Date? = nil) {
+        guard !isQuitting, let index = tabs.firstIndex(where: { $0.id == id }), !tabs[index].isLocal else { return }
+        var tab = tabs[index]
+        let previous = tab.connectionNotice
+        tab.connectionNotice = state
+        tab.retryDeadline = deadline
+        tab.reconnecting = state.isWaiting
+        switch state {
+        case .disconnected, .failed, .requiresAttention: tab.exited = true
+        default: tab.exited = state.isWaiting
+        }
+        if let attempts { tab.reconnectAttempts = attempts }
+        if tab != tabs[index] { tabs[index] = tab }
+        if state.pausedReason != previous?.pausedReason || state.isWaiting || previous?.isWaiting == true
+            || (previous?.isStarting == true && !state.isStarting) { persistSession() }
+    }
+
+    func hostUnavailable(_ sessionID: String) {
+        guard !isQuitting, let index = tabs.firstIndex(where: { $0.sessionID == sessionID }), !tabs[index].exited else { return }
+        if tabs[index].isLocal {
+            tabs[index].exited = true
+            persistSession()
+        } else {
+            sshConnections.hostUnavailable(tabs[index].id)
         }
     }
 
@@ -1445,7 +1503,15 @@ final class AppModel: ObservableObject {
         if let directory = TerminalPaneActions.workingDirectory(of: tabs[index]) {
             tabs[index].directory = directory
         }
-        SSHTerminalRegistry.destroy(tabs[index].sessionID)
+        let session = tabs[index].sessionID
+        if TerminalSessionConnection.hasSession(session) {
+            tabs[index].exited = false
+            tabs[index].launchIntent = .attachOnly
+            SSHTerminalRegistry.restart(session, notice: "", intent: .attachOnly)
+            return
+        }
+        SSHTerminalRegistry.destroy(session)
+        tabs[index].launchIntent = .new
         tabs[index].generation += 1
         tabs[index].exited = false
         tabs[index].restoration = nil
@@ -1454,52 +1520,26 @@ final class AppModel: ObservableObject {
         if let window = window(containing: tabID) { selectOnly(tabID, in: window) }
     }
 
-    func reconnect(_ tabID: UUID) {
-        guard tabs.contains(where: { $0.id == tabID && $0.exited }) else { return }
-        beginReconnect(tabID, automatic: false)
-        if let window = window(containing: tabID) {
-            window.selectedTabID = tabID
-        }
-    }
+    func reconnect(_ tabID: UUID) { sshConnections.manual(tabID) }
+    func cancelReconnect(_ tabID: UUID) { sshConnections.cancel(tabID) }
 
-    /// 取消只停止本机正在启动的 SSH，不关闭终端，也不清空历史输出。
-    func cancelReconnect(_ tabID: UUID) {
-        guard let index = tabs.firstIndex(where: { $0.id == tabID }),
-              case .connecting = tabs[index].connectionNotice else { return }
-        cancelAutoReconnect(tabID)
-        cancelStableConnection(tabID)
-        connectionsAwaitingNetworkRecovery.remove(tabID)
-        SSHTerminalRegistry.cancelConnectionAttempt(tabs[index].sessionID)
-        tabs[index].exited = true
-        tabs[index].reconnecting = false
-        tabs[index].connectionNotice = .disconnected
-    }
-
-    /// Reconnects every closed terminal in the workspace, in place.
-    /// Terminals that are still connected are left alone.
     func reconnectWorkspace(_ workspaceID: UUID) {
         guard let workspace = workspaces.first(where: { $0.id == workspaceID }) else { return }
-        let closed = tabs(in: workspace).filter { $0.isSession && $0.exited }.map(\.id)
-        for id in closed {
-            beginReconnect(id, automatic: false)
+        for tab in tabs(in: workspace) where tab.hasTerminal && !tab.isLocal && tab.exited {
+            sshConnections.manual(tab.id)
         }
     }
 
     /// The shell reported its directory. SSH keeps its host title while its subtitle and file
     /// operations follow the remote path.
-    func noteWorkingDirectory(_ report: String, forSession sessionID: String) {
+    func noteWorkingDirectory(_ report: String, forSession sessionID: String, live: Bool = true) {
         guard let index = tabs.firstIndex(where: { $0.sessionID == sessionID }) else { return }
         var path = report
         if report.hasPrefix("file://"), let url = URL(string: report) {
             path = url.path
         }
         guard path.hasPrefix("/") else { return }
-        if !tabs[index].isLocal, !tabs[index].exited,
-           case .connecting = tabs[index].connectionNotice {
-            tabs[index].connectionNotice = .recovered
-            connectionsAwaitingNetworkRecovery.remove(tabs[index].id)
-            scheduleStableConnection(tabs[index].id)
-        }
+        if live && !tabs[index].isLocal { sshConnections.confirmed(tabs[index]) }
         guard tabs[index].isLocal else {
             if tabs[index].remoteDirectory != path {
                 tabs[index].remoteDirectory = path
@@ -1520,124 +1560,34 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// A shell exit closes the same pane as the context menu. SSH transport failures
-    /// (255 or a signal) keep their output and reconnect path instead.
     func terminalDidExit(_ tabID: UUID, code: Int32?, lived: TimeInterval) {
-        guard !isQuitting, let tab = tabs.first(where: { $0.id == tabID }) else { return }
+        guard !isQuitting, let tab = tabs.first(where: { $0.id == tabID }), !tab.exited else { return }
         if tab.isLocal || (code != nil && code != 255) {
             closeTab(tabID)
         } else {
-            markClosed(tabID, lived: lived)
+            sshConnections.failed(tabID, code: code, lived: lived)
         }
     }
 
-    /// SSH 传输失败最多重试三次。快速断开也可能是网络故障，不能据此提前停止。
     func markClosed(_ tabID: UUID, lived: TimeInterval) {
         guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
-        cancelStableConnection(tabID)
-        tabs[index].exited = true
-        if connectionsAwaitingNetworkRecovery.remove(tabID) != nil {
-            tabs[index].reconnectAttempts = 0
-        }
-        if tabs[index].isLocal {
-            tabs[index].reconnecting = false
-            cancelAutoReconnect(tabID)
-            tabs[index].connectionNotice = .disconnected
-            return
-        }
-        if tabs[index].reconnectAttempts < Self.maxAutoReconnectAttempts {
-            scheduleAutoReconnect(tabID)
-        } else {
-            tabs[index].reconnecting = false
-            cancelAutoReconnect(tabID)
-            tabs[index].connectionNotice = .failed(tabs[index].reconnectAttempts)
-        }
+        if tabs[index].isLocal { tabs[index].exited = true }
+        else { sshConnections.failed(tabID, code: nil, lived: lived) }
     }
 
-    /// Runs ssh again inside the same terminal. The old output stays on screen above a divider.
-    private func beginReconnect(_ tabID: UUID, automatic: Bool) {
-        guard !isQuitting, let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
-        guard tabs[index].hasTerminal, !tabs[index].isLocal else { return }
-        let notice: String
-        if automatic {
-            guard tabs[index].exited else { return }
-            guard tabs[index].reconnectAttempts < Self.maxAutoReconnectAttempts else {
-                tabs[index].reconnecting = false
-                return
-            }
-            tabs[index].reconnectAttempts += 1
-            notice = String(
-                format: String(localized: "Connection lost, reconnecting (%lld/%lld)"),
-                tabs[index].reconnectAttempts,
-                Self.maxAutoReconnectAttempts
-            )
-        } else {
-            cancelAutoReconnect(tabID)
-            connectionsAwaitingNetworkRecovery.remove(tabID)
-            tabs[index].reconnectAttempts = 0
-            notice = String(localized: "Reconnecting")
-        }
-        tabs[index].reconnecting = false
-        tabs[index].exited = false
-        tabs[index].connectionNotice = .connecting(tabs[index].reconnectAttempts)
-        RemoteShellStatus.shared.forget(sessionID: tabs[index].sessionID)
-        if !SSHTerminalRegistry.restart(tabs[index].sessionID, notice: notice) {
-            // No live terminal to reuse (should not happen); fall back to a fresh surface.
-            SSHTerminalRegistry.destroy(tabs[index].sessionID)
-            tabs[index].generation += 1
-        }
-    }
-
-    private func scheduleAutoReconnect(_ tabID: UUID) {
-        cancelAutoReconnect(tabID)
-        guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
-        guard tabs[index].exited, !tabs[index].isLocal else { return }
-        let attempt = tabs[index].reconnectAttempts
-        guard attempt < Self.maxAutoReconnectAttempts else {
-            tabs[index].reconnecting = false
-            return
-        }
-        tabs[index].reconnecting = true
-        tabs[index].connectionNotice = .waiting(attempt)
-        let delay = Self.autoReconnectDelays[min(attempt, Self.autoReconnectDelays.count - 1)]
-        autoReconnectTasks[tabID] = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                guard let self else { return }
-                self.autoReconnectTasks[tabID] = nil
-                self.beginReconnect(tabID, automatic: true)
-            }
-        }
-    }
-
-    private func cancelAutoReconnect(_ tabID: UUID) {
-        autoReconnectTasks[tabID]?.cancel()
-        autoReconnectTasks[tabID] = nil
-    }
-
-    private func scheduleStableConnection(_ tabID: UUID) {
-        cancelStableConnection(tabID)
-        guard let index = tabs.firstIndex(where: { $0.id == tabID }) else { return }
-        let generation = tabs[index].generation
-        stableConnectionTasks[tabID] = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: Self.stableConnectionNanoseconds)
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                guard let self else { return }
-                self.stableConnectionTasks[tabID] = nil
-                guard let index = self.tabs.firstIndex(where: { $0.id == tabID }) else { return }
-                guard self.tabs[index].generation == generation, !self.tabs[index].exited,
-                      self.tabs[index].reconnectAttempts != 0 || self.tabs[index].reconnecting else { return }
-                self.tabs[index].reconnectAttempts = 0
-                self.tabs[index].reconnecting = false
-            }
-        }
-    }
-
-    private func cancelStableConnection(_ tabID: UUID) {
-        stableConnectionTasks[tabID]?.cancel()
-        stableConnectionTasks[tabID] = nil
+    func launchSSHRetry(_ id: UUID, count: Int, intent: TerminalLaunchIntent) {
+        guard !isQuitting, let index = tabs.firstIndex(where: { $0.id == id }), tabs[index].exited else { return }
+        tabs[index].launchIntent = intent
+        setSSH(id, .connecting(count), attempts: count)
+        let session = tabs[index].sessionID
+        RemoteShellStatus.shared.forget(sessionID: session)
+        // 连接之间不传递输入、启动命令或待执行的自动化请求。
+        pendingInitialInput[id] = nil
+        pendingRemoteStartupCommands[id] = nil
+        let notice = count == 0 ? String(localized: "Reconnecting")
+            : String(format: String(localized: "Reconnecting, attempt %lld"), count)
+        // 未挂载时保留原 ID。不要通过 destroy 清理可能仍存活的后台进程。
+        SSHTerminalRegistry.restart(session, notice: notice, intent: intent)
     }
 
     // MARK: - Closing
@@ -1677,9 +1627,7 @@ final class AppModel: ObservableObject {
                 sidebarOrder: sidebarOrder(in: owner)
             )
         }
-        cancelAutoReconnect(id)
-        cancelStableConnection(id)
-        connectionsAwaitingNetworkRecovery.remove(id)
+        if !tabs[index].isLocal { sshConnections.remove(id) }
         pendingInitialInput[id] = nil
         pendingRemoteStartupCommands[id] = nil
         pendingLocalStartupCommands[id] = nil
@@ -2587,11 +2535,15 @@ final class AppModel: ObservableObject {
                 }
                 if let alias = tab.alias, !alias.isEmpty {
                     return SessionSnapshot.Tab(id: tab.id, alias: alias, directory: nil, remoteDirectory: tab.remoteDirectory,
-                                               generation: tab.generation, commandSidebar: commandSidebars[tab.id])
+                                               generation: tab.generation, commandSidebar: commandSidebars[tab.id],
+                                               pausedSSH: tab.connectionNotice?.pausedReason,
+                                               pendingSSH: sshConnections.pendingRetry(for: tab),
+                                               isAttachOnly: !isEndingSessions,
+                                               requiresVPN: sshConnections.requiresVPN(tab.id))
                 }
                 guard let directory = tab.directory, !directory.isEmpty else { return nil }
                 return SessionSnapshot.Tab(id: tab.id, alias: nil, directory: directory, generation: tab.generation,
-                                           commandSidebar: commandSidebars[tab.id])
+                                           commandSidebar: commandSidebars[tab.id], isAttachOnly: !isEndingSessions)
             },
             workspaces: workspaces,
             windows: windows.map { window in
@@ -2638,6 +2590,10 @@ struct SessionSnapshot: Codable {
         /// File panes of an earlier build; such tabs are dropped at launch.
         var files: FileBrowserTarget? = nil
         var commandSidebar: TerminalCommandSidebarState? = nil
+        var pausedSSH: String? = nil
+        var pendingSSH: PendingSSHRetry? = nil
+        var isAttachOnly: Bool? = nil
+        var requiresVPN: Bool? = nil
     }
 
     struct Frame: Codable {

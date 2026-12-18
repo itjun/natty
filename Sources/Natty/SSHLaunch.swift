@@ -106,13 +106,9 @@ actor SSHLaunchEnvironment {
 }
 
 enum SSHCommand {
-    /// `ssh -tt -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -- <alias>`.
-    /// The keepalive is fixed on purpose: a dead link is noticed within 90 seconds and then reconnected.
-    /// Command-line `-o` wins over `~/.ssh/config`, so these two values always apply.
-    /// The connection is shared with the file pane and uploads, which never ask for a password.
+    /// 保活与超时在新建进程前结合 OpenSSH 的有效配置补入。接回会话不改参数。
     static func arguments(alias: String, remoteDirectory: String? = nil, startupCommand: String? = nil) -> [String] {
-        var options = ["-tt", "-o", "ServerAliveInterval=30", "-o", "ServerAliveCountMax=3"]
-            + RemoteShell.multiplexOptions()
+        var options = ["-tt"] + RemoteShell.multiplexOptions()
         if let startupCommand {
             // A quick command uses this SSH connection's authenticated command
             // channel. Identity, proxy, hostname and all remaining user config still apply.

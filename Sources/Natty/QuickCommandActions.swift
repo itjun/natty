@@ -10,7 +10,7 @@ extension AppModel {
         guard window.quickCommandConfirmation == nil, !commandExecution(for: tabID).isSubmitting,
               window.section == .terminals, !window.presentation.filesVisible,
               let root = displayRoot(in: window), PaneLayout.contains(tabID, in: root),
-              let tab = tabs.first(where: { $0.id == tabID && $0.hasTerminal }),
+              let tab = tabs.first(where: { $0.id == tabID && $0.hasTerminal }), tab.canRunCommands,
               let item = QuickCommandStore.shared.commands.first(where: { $0.id == id }),
               item.matches(quickCommandContext(for: tab)), (try? item.validated()) != nil else { return nil }
         return item
@@ -41,6 +41,7 @@ extension AppModel {
 
     func executeQuickCommand(_ request: QuickCommandRunRequest, in window: WindowState, newTerminal: Bool, targetTabID: UUID? = nil) async throws {
         guard commandContext(in: window, targetTabID: targetTabID) == request.context else { throw QuickCommandError.changedTarget }
+        guard newTerminal || request.context.isLive else { throw QuickCommandError.unavailable }
         try QuickCommandExecution.claim(request.id)
         if newTerminal {
             try await launchQuickCommand(request, in: window)
@@ -156,6 +157,6 @@ extension AppModel {
         let local = tab.alias == nil || tab.alias?.isEmpty == true
         let directory = local ? SSHTerminalRegistry.currentWorkingDirectory(for: tab.sessionID) ?? tab.directory : tab.remoteDirectory
         return QuickCommandContext(sessionID: tab.sessionID, processID: SSHTerminalRegistry.processIdentity(for: tab.sessionID), host: local ? nil : tab.alias,
-                                   directory: directory, isLive: !tab.exited && !tab.reconnecting)
+                                   directory: directory, isLive: tab.canRunCommands)
     }
 }

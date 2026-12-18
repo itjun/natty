@@ -11,12 +11,12 @@ enum RemoteShellIntegration {
     }
 
     static func prepare(arguments: [String], environment: [String], resources: String,
-                        socket: String, token: String) -> Prepared? {
+                        socket: String, token: String, ordinaryShell: Bool? = nil) -> Prepared? {
         guard let separator = arguments.firstIndex(of: "--"), arguments.count > separator + 1 else { return nil }
         let prefix = Array(arguments[..<separator]), alias = arguments[separator + 1]
         let explicit = arguments.count > separator + 2 ? arguments[separator + 2] : nil
         // A custom RemoteCommand (e.g. a tmux attach) must not silently become a login shell.
-        if explicit == nil && !hasOrdinaryShell(arguments: prefix + ["--", alias], environment: environment) { return nil }
+        if explicit == nil && !(ordinaryShell ?? hasOrdinaryShell(arguments: prefix + ["--", alias], environment: environment)) { return nil }
         guard let command = bootstrap(resources: resources, token: token, startupCommand: explicit) else { return nil }
         guard removeStaleForwardingSocket(socket) else { return nil }
         let forward = socket + ":" + remoteFolder(token: token) + "/s"
@@ -142,6 +142,7 @@ struct RemoteDirectoryTracker {
     /// Title set after input started and before the command did.
     private var pendingTitle: String?
     private var isAtInput = false
+    private(set) var hasPrompt = false
     private var isRunning = false
     private var isNamed = false
     private var programState: String?
@@ -232,6 +233,7 @@ struct RemoteDirectoryTracker {
         }
         switch parts.first {
         case "A":
+            hasPrompt = true
             if isRunning {
                 isRunning = false
                 events.append(.commandFinished(exitCode: nil))

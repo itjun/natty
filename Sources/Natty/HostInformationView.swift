@@ -11,7 +11,8 @@ struct HostInformationPresentation: ViewModifier {
         content.familySheet(isPresented: optionalBinding($window.hostInformationTabID), width: SheetLayout.hostInformation, height: SheetLayout.hostInformationHeight) {
             if let tabID = window.hostInformationTabID {
                 HostInformationView(model: model, tabID: tabID, onClose: { window.hostInformationTabID = nil },
-                                    resolver: resolver, configurationEnvironment: configurationEnvironment)
+                                    resolver: resolver, configurationEnvironment: configurationEnvironment,
+                                    expandsDiagnostics: window.expandsSSHDiagnostics)
                     .id(tabID)
             }
         }
@@ -25,6 +26,7 @@ struct HostInformationView: View {
     let onClose: () -> Void
     var resolver = SSHConfigurationResolver.shared
     var configurationEnvironment: [String]? = nil
+    var expandsDiagnostics = false
     @State private var isConnectionInfoCopied = false
     @State private var configuration: ResolvedSSHConfiguration?
     @State private var isResolving = true
@@ -39,8 +41,11 @@ struct HostInformationView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     if let tab {
                         HostInformationRow(title: String(localized: "Target Host"), value: tab.isLocal ? String(localized: "This Mac") : tab.alias, identifier: "name")
-                        CommandInfoRow(title: "Connection", value: !tab.exited && !tab.reconnecting ? String(localized: "Connected") : String(localized: "Not connected"))
+                        CommandInfoRow(title: "Connection", value: tab.connectionNotice?.title ??
+                            (!tab.exited && !tab.reconnecting ? String(localized: "Connected") : String(localized: "Not connected")))
                         if !tab.isLocal {
+                            SSHDiagnosticsSection(diagnostics: model.sshConnections.diagnostics,
+                                connections: model.sshConnections, tab: tab, expanded: expandsDiagnostics)
                             let placeholder = isResolving ? String(localized: "Loading…") : String(localized: "Could not resolve configuration")
                             HostInformationRow(title: String(localized: "Address"), value: configuration?.hostName, identifier: "address", placeholder: placeholder)
                             HostInformationRow(title: String(localized: "User"), value: configuration?.user, identifier: "user", placeholder: placeholder)
@@ -128,6 +133,43 @@ private struct HostInformationRow: View {
                 do { try await Task.sleep(for: .seconds(2)) } catch { return }
                 isCopied = false
             }
+        }
+    }
+}
+
+private struct SSHDiagnosticsSection: View {
+    @ObservedObject var diagnostics: SSHConnectionDiagnostics
+    let connections: SSHConnectionCoordinator
+    let tab: TerminalTab
+    @State var expanded: Bool
+    @State private var copied = false
+
+    var body: some View {
+        DisclosureGroup("Connection Diagnostics", isExpanded: $expanded) {
+            let events = diagnostics.entries.filter { $0.tab == tab.id }.suffix(20).reversed()
+            VStack(alignment: .leading, spacing: 10) {
+                CommandInfoRow(title: "Network Route", value: connections.route(for: tab.id).title)
+                CommandInfoRow(title: "Reconnect Attempts", value: String(tab.reconnectAttempts))
+                ForEach(events) { event in
+                    Text(verbatim: event.line).textSelection(.enabled).monospacedDigit()
+                }
+                Text("Up to 20 recent events. History stays on this Mac for up to 7 days and excludes commands and terminal text.")
+                    .foregroundStyle(.secondary)
+                Button(copied ? String(localized: "Copied") : String(localized: "Copy Diagnostics")) {
+                    NSPasteboard.general.clearContents()
+                    copied = NSPasteboard.general.setString(events.map(\.line).joined(separator: "\n"), forType: .string)
+                }
+                .buttonStyle(FamilyButtonStyle())
+                .disabled(events.isEmpty)
+                .task(id: copied) {
+                    guard copied else { return }
+                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
+                    copied = false
+                }
+            }
+            .font(Theme.Font.rowMeta)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 8)
         }
     }
 }

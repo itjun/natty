@@ -35,6 +35,7 @@ final class WindowState: ObservableObject, Identifiable {
     var sidebarToggleRevision = 0
     var commandToggleRevision = 0
     /// The terminal that opened Host Information, independent of later focus changes.
+    var expandsSSHDiagnostics = false
     @Published var hostInformationTabID: UUID?
     /// Transient: dropping a command only opens confirmation, never restores a run.
     @Published var quickCommandConfirmation: QuickCommandConfirmationTarget?

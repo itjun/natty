@@ -65,6 +65,9 @@ final class TerminalProcess: @unchecked Sendable {
     private var hosted: TerminalSessionConnection?
     private var hostedForeground: pid_t = 0
     private var hostedPasswordInput = false
+    private(set) var sshInterruption: SSHSessionEvent?
+    private(set) var reattached = false
+    var onPasswordPrompt: ((Bool) -> Void)?
     var onSnapshot: ((Data) -> Void)?
     var onCommandState: ((Bool, String?) -> Void)?
     var isHosted: Bool { stateLock.lock(); defer { stateLock.unlock() }; return hosted != nil }
@@ -129,12 +132,17 @@ final class TerminalProcess: @unchecked Sendable {
     /// the real exit status (ssh transport failures exit 255); nil when the
     /// child died to a signal.
     var onExit: ((Int32?) -> Void)?
+    var onLoginTail: ((Data) -> Void)?
+    var onRemotePTY: (() -> Void)?
+    var onHostUnavailable: (() -> Void)?
 
     func startHosted(sessionID: String, executable: String, args: [String], environment: [String],
                      directory: String?, columns: UInt16, rows: UInt16, initialOutput: Data = Data(),
-                     scrollbackBytes: Int = 128_000_000, completion: @escaping (Bool) -> Void) {
+                     scrollbackBytes: Int = 128_000_000, attachOnly: Bool = false, completion: @escaping (Bool) -> Void) {
         let connection = TerminalSessionConnection()
         stateLock.lock(); hosted = connection; stateLock.unlock()
+        connection.onLoginTail = { [weak self] in self?.onLoginTail?($0) }
+        connection.onRemotePTY = { [weak self] in self?.onRemotePTY?() }
         connection.onOutput = { [weak self] in self?.onOutput?($0) }
         connection.onSnapshot = { [weak self] in self?.onSnapshot?($0) }
         connection.onCommand = { [weak self] in self?.onCommandState?($0, $1) }
@@ -142,8 +150,21 @@ final class TerminalProcess: @unchecked Sendable {
             guard let self, let connection else { return }
             self.stateLock.lock()
             guard self.hosted === connection else { self.stateLock.unlock(); return }
+            let passwordChanged = password != self.hostedPasswordInput
             self.shellPid = pid; self.hostedForeground = foreground; self.hostedPasswordInput = password
             self.stateLock.unlock()
+            if passwordChanged { self.onPasswordPrompt?(password) }
+        }
+        connection.onInterruption = { [weak self] signal in
+            if let signal {
+                self?.sshInterruption = .failure(.signal, signal: signal)
+            } else {
+                guard let self else { return }
+                self.stateLock.lock()
+                self.shellPid = 0
+                self.stateLock.unlock()
+                DispatchQueue.main.async { [weak self] in self?.onHostUnavailable?() }
+            }
         }
         connection.onExit = { [weak self, weak connection] code in
             guard let self, let connection else { return }
@@ -156,7 +177,10 @@ final class TerminalProcess: @unchecked Sendable {
         }
         connection.start(sessionID: sessionID, executable: executable, args: args, environment: environment,
             directory: directory, columns: columns, rows: rows, initialOutput: initialOutput,
-            scrollbackBytes: scrollbackBytes, completion: completion)
+            scrollbackBytes: scrollbackBytes, attachOnly: attachOnly) { [weak self, weak connection] ready in
+                self?.reattached = connection?.didAttach ?? false
+                completion(ready)
+            }
     }
 
     func setHostedColors(_ colors: Data) {
@@ -310,12 +334,12 @@ final class TerminalProcess: @unchecked Sendable {
     /// ignore SIGTERM, so this sends SIGHUP — the "terminal went away" signal
     /// shells exit on — and escalates to SIGKILL when a stuck foreground job
     /// holds the shell up.
-    func terminate(completion: @escaping () -> Void = {}) {
+    func terminate(preservingAttached: Bool = false, completion: @escaping () -> Void = {}) {
         stateLock.lock()
         exitReported = true
         if let connection = hosted {
             hosted = nil; shellPid = 0; stateLock.unlock()
-            connection.terminate(completion: completion)
+            connection.terminate(preservingAttached: preservingAttached, completion: completion)
             return
         }
         let pid = shellPid

@@ -526,11 +526,7 @@ struct RootView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 SidebarBellMark(sessionID: tab.sessionID)
                 if !row.isSplit { SidebarBusyIndicator(tab: tab) }
-                if tab.reconnecting || tab.showsDisconnected {
-                    Image(systemName: tab.reconnecting ? "arrow.triangle.2.circlepath" : "link.slash")
-                        .font(.system(size: 12))
-                        .foregroundStyle(tab.reconnecting ? rowChrome.warning : rowChrome.danger)
-                }
+                SidebarConnectionIcon(tab: tab)
                 if row.isSplit {
                     Text(verbatim: String(row.leafIDs.count)).font(.system(size: 12, weight: .medium))
                         .foregroundStyle(folderColor)
@@ -586,11 +582,7 @@ struct RootView: View {
             }.frame(maxWidth: .infinity, alignment: .leading)
             SidebarBellMark(sessionID: tab.sessionID)
             SidebarBusyIndicator(tab: tab)
-            if tab.reconnecting || tab.showsDisconnected {
-                Image(systemName: tab.reconnecting ? "arrow.triangle.2.circlepath" : "link.slash")
-                    .font(.system(size: 12))
-                    .foregroundStyle(tab.reconnecting ? rowChrome.warning : rowChrome.danger)
-            }
+            SidebarConnectionIcon(tab: tab)
         }
         .foregroundStyle(rowChrome.text)
         .environment(\.windowChrome, rowChrome)
@@ -1247,6 +1239,29 @@ struct SidebarBusyIndicator: View {
 }
 
 /// Actionable session status takes priority over the current directory.
+private struct SidebarConnectionIcon: View {
+    @Environment(\.windowChrome) private var chrome
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    var tab: TerminalTab
+
+    @ViewBuilder var body: some View {
+        if tab.connectionNotice == .authenticating {
+            Image(systemName: "key").foregroundStyle(chrome.warning)
+        } else if tab.connectionNotice?.isStarting == true && !reduceMotion {
+            ProgressView().controlSize(.mini)
+        } else if tab.reconnecting || tab.connectionNotice?.isStarting == true {
+            Image(systemName: "clock").foregroundStyle(chrome.warning)
+        } else if tab.connectionNotice == .degraded {
+            Image(systemName: "wifi.exclamationmark").foregroundStyle(chrome.warning)
+        } else if tab.connectionNotice == .recovered {
+            Image(systemName: "checkmark").foregroundStyle(chrome.secondary)
+        } else if tab.showsDisconnected {
+            Image(systemName: "link.slash")
+                .foregroundStyle(tab.connectionNotice == .disconnected ? chrome.secondary : chrome.danger)
+        }
+    }
+}
+
 struct SidebarSessionSubtitle: View {
     @Environment(\.windowChrome) private var chrome
     @ObservedObject private var status = RemoteShellStatus.shared
@@ -1257,13 +1272,25 @@ struct SidebarSessionSubtitle: View {
         let state = status.states[tab.sessionID]
         let message = SidebarSessionSubtitle.message(tab: tab, location: location, state: state)
         let isFailed = !tab.isLocal && state?.hasFinished == true && (state?.lastExitCode ?? 0) != 0 && state?.isRunning != true
-        Text(verbatim: message)
-            .foregroundStyle(tab.showsDisconnected ? chrome.danger : (tab.reconnecting || isFailed ? chrome.warning : chrome.secondary))
-            .help(message == RemoteShellStatus.shortDirectory(location) ? location : message)
+        if let deadline = tab.retryDeadline, case .waiting = tab.connectionNotice {
+            TimelineView(.periodic(from: .now, by: 1)) { tick in
+                let seconds = Int(deadline.timeIntervalSince(tick.date).rounded(.up))
+                Text(verbatim: seconds > 0 ? String(format: String(localized: "Retry in %lld s"), seconds)
+                                          : String(localized: "Queued to reconnect"))
+                    .monospacedDigit()
+                    .foregroundStyle(chrome.warning)
+            }
+        } else {
+            Text(verbatim: message)
+                .foregroundStyle(tab.connectionNotice == .disconnected ? chrome.secondary :
+                    tab.showsDisconnected ? chrome.danger : (tab.reconnecting || isFailed ? chrome.warning : chrome.secondary))
+                .help(message == RemoteShellStatus.shortDirectory(location) ? location : message)
+        }
     }
 
     static func message(tab: TerminalTab, location: String, state: RemoteShellState?) -> String {
         guard tab.hasTerminal else { return RemoteShellStatus.shortDirectory(location) }
+        if let title = tab.connectionNotice?.sidebarTitle { return title }
         if tab.reconnecting {
             return String(localized: "Reconnecting…")
         }

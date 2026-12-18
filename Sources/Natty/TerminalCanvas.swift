@@ -238,10 +238,22 @@ struct TerminalCanvas: View {
                             window.selectedTabID == tab.id && window.section == .terminals &&
                                 !window.presentation.filesVisible
                         },
+                        holdsRestoredSSH: !tab.isLocal && tab.exited,
+                        launchIntent: tab.launchIntent,
+                        onHostUnavailable: { [weak owner = model, session = tab.sessionID] in
+                            owner?.hostUnavailable(session)
+                        },
+                        permitsLaunch: { [weak owner = model, session = tab.sessionID] in
+                            await owner?.sshConnections.permitsLaunch(session) == true
+                        },
+                        onSSHEvent: { [weak owner = model, session = tab.sessionID] event in
+                            owner?.sshConnections.receive(event, for: session)
+                        },
                         takeInitialInput: { model.takeInitialInput(for: tab.id) },
                         takeRemoteStartupCommand: { model.takeRemoteStartupCommand(for: tab.id) },
                         takeLocalStartupCommand: { model.takeLocalStartupCommand(for: tab.id) },
                         onExit: { code, lived in
+                            guard model.tab(forSession: tab.sessionID) != nil else { return }
                             model.terminalDidExit(tab.id, code: code, lived: lived)
                         },
                         onClose: { model.closeTab(tab.id) },

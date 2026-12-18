@@ -63,6 +63,7 @@ enum TerminalPaneActions {
             }),
             FamilyMenuItem(title: String(localized: "Host Information"), action: {
                 guard currentTab(tab.id, model: model) != nil else { return }
+                window.expandsSSHDiagnostics = false
                 window.hostInformationTabID = tab.id
             }),
             .separator,
@@ -136,11 +137,24 @@ enum TerminalPaneActions {
                 }))
             }
         } else {
-            items.append(FamilyMenuItem(title: tab.reconnecting ? String(localized: "Reconnecting…") : String(localized: "Reconnect"),
-                enabled: tab.exited && !tab.reconnecting, action: {
-                    guard let current = currentTab(tab.id, model: model), current.exited, !current.reconnecting else { return }
+            items.append(FamilyMenuItem(title: tab.reconnecting ? String(localized: "Reconnect Now") : String(localized: "Reconnect"),
+                enabled: tab.exited, action: {
                     model.reconnect(tab.id)
                 }))
+            if tab.canCancelSSH {
+                items.append(FamilyMenuItem(title: String(localized: "Cancel Reconnect"), action: {
+                    model.cancelReconnect(tab.id)
+                }))
+            } else if tab.connectionNotice == .disconnected && SSHConnectionSettings.automatic {
+                items.append(FamilyMenuItem(title: String(localized: "Resume Automatic Reconnect"), action: {
+                    model.sshConnections.resumeAutomatic(tab.id)
+                }))
+            }
+            items.append(FamilyMenuItem(title: String(localized: "Connection Diagnostics"), action: {
+                guard currentTab(tab.id, model: model) != nil else { return }
+                window.expandsSSHDiagnostics = true
+                window.hostInformationTabID = tab.id
+            }))
         }
         return items
     }

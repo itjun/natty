@@ -217,7 +217,7 @@ struct TerminalWorkspaceMenu: View {
             if let tab { model.showFiles(for: tab.id, in: window) }
         }.disabled(!available)
         Button(AppShortcutID.reconnect.title) {
-            guard !(NSApp.keyWindow is FamilyModalWindow), let tab, tab.showsDisconnected else { return }
+            guard !(NSApp.keyWindow is FamilyModalWindow), let tab, tab.exited else { return }
             if tab.isLocal {
                 model.reopenLocalTerminal(tab.id)
             } else {
@@ -225,6 +225,6 @@ struct TerminalWorkspaceMenu: View {
             }
         }
         .keyboardShortcut(AppShortcuts.chord(for: .reconnect).keyboardShortcut)
-        .disabled(!available || tab?.showsDisconnected != true)
+        .disabled(!available || tab?.exited != true)
     }
 }

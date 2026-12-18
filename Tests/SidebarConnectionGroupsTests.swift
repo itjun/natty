@@ -345,8 +345,16 @@ import SwiftUI
         try check(named("Reconnect", in: SidebarActions.terminalItems(remoteTab, model: model, window: window))?.enabled == true,
                   "Disconnected terminal can reconnect")
         remoteTab.reconnecting = true
-        try check(named("Reconnecting…", in: SidebarActions.terminalItems(remoteTab, model: model, window: window))?.enabled == false,
-                  "Automatic reconnect cannot be started twice")
+        remoteTab.connectionNotice = .waiting(1)
+        let waiting = SidebarActions.terminalItems(remoteTab, model: model, window: window)
+        try check(named("Reconnect Now", in: waiting)?.enabled == true && named("Cancel Reconnect", in: waiting)?.enabled == true,
+                  "A waiting retry can be expedited or cancelled")
+        remoteTab.reconnecting = false
+        remoteTab.exited = false
+        remoteTab.connectionNotice = .connecting(2)
+        let connecting = SidebarActions.terminalItems(remoteTab, model: model, window: window)
+        try check(named("Reconnect", in: connecting)?.enabled == false && named("Connection Diagnostics", in: connecting) != nil,
+                  "An active retry permits diagnostics but cannot be started twice")
         var localTab = model.tabs.first { $0.id == local }!
         localTab.exited = true
         try check(named("Reopen Terminal", in: SidebarActions.terminalItems(localTab, model: model, window: window)) != nil,
