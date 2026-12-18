@@ -10,7 +10,7 @@ struct TextPreviewDrawer: View {
     var isDimmed = false
     var shadeAnimation: Animation? = nil
     var externalFindRequest = 0
-    @AppStorage(WorkspaceGradient.storageKey) private var gradientStyle = WorkspaceGradient.defaultStyle
+    @WorkspaceGradientPreference private var gradientStyle
     @Environment(\.windowChrome) private var chrome
     @State private var converting = false
     @State private var convertError: String?

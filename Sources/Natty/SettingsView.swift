@@ -123,7 +123,7 @@ struct SettingsView: View {
     @FocusState private var focusedPage: SettingsPage?
     @AppStorage(SettingsLayout.sidebarWidthKey) private var savedSidebarWidth: Double = SidebarLayout.defaultWidth
     @AppStorage(TerminalAppearance.storageKey) private var appearanceRaw = TerminalAppearance.system.rawValue
-    @AppStorage(WorkspaceGradient.storageKey) private var gradientStyle = WorkspaceGradient.defaultStyle
+    @WorkspaceGradientPreference private var gradientStyle
     @AppStorage(TerminalFontSettings.familyKey) private var fontFamily = TerminalDefaults.defaultFontFamily
     @AppStorage(TerminalFontSettings.sizeKey) private var fontSize = TerminalDefaults.defaultFontSize
 
@@ -191,7 +191,7 @@ struct SettingsView: View {
                         .accessibilityIdentifier("themes.reset")
                     } else if selectedPage == .gradient {
                         RestorePageDefaultsButton {
-                            gradientStyle = WorkspaceGradient.defaultStyle
+                            gradientStyle = WorkspaceGradient.defaultStyle(isDark: appearanceDriver.isDark)
                         }
                         .accessibilityIdentifier("gradients.reset")
                     }

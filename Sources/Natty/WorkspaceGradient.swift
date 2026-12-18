@@ -18,8 +18,24 @@ enum WorkspaceGradient: String, CaseIterable, Identifiable {
     case gentleDome = "V4"
     case solid
 
-    static let storageKey = "appearance.gradientStyle"
-    static let defaultStyle = WorkspaceGradient.diagonal
+    private static let legacyKey = "appearance.gradientStyle"
+
+    static func storageKey(isDark: Bool) -> String {
+        legacyKey + (isDark ? ".dark" : ".light")
+    }
+
+    static func defaultStyle(isDark: Bool) -> WorkspaceGradient {
+        isDark ? .gentleDome : .topMist
+    }
+
+    /// 旧版明确选过的渐变（包括纯色）同时作为两套外观的初值。保留旧键供旧版本回退。
+    static func migrateIfNeeded(defaults: UserDefaults = .standard) {
+        guard let raw = defaults.string(forKey: legacyKey), WorkspaceGradient(rawValue: raw) != nil else { return }
+        for isDark in [false, true] {
+            let key = storageKey(isDark: isDark)
+            if defaults.object(forKey: key) == nil { defaults.set(raw, forKey: key) }
+        }
+    }
 
     var id: String { rawValue }
 
@@ -42,6 +58,21 @@ enum WorkspaceGradient: String, CaseIterable, Identifiable {
         case .gentleDome: String(localized: "Gentle Dome")
         case .solid: String(localized: "Solid Color")
         }
+    }
+}
+
+/// 共享设置随窗口外观切换，切换本身不写偏好，也不重建工作区。
+@MainActor
+@propertyWrapper
+struct WorkspaceGradientPreference: DynamicProperty {
+    @ObservedObject private var appearance = AppearanceDriver.shared
+    @AppStorage(WorkspaceGradient.storageKey(isDark: false)) private var light = WorkspaceGradient.defaultStyle(isDark: false)
+    @AppStorage(WorkspaceGradient.storageKey(isDark: true)) private var dark = WorkspaceGradient.defaultStyle(isDark: true)
+
+    var projectedValue: Binding<WorkspaceGradient> { appearance.isDark ? $dark : $light }
+    var wrappedValue: WorkspaceGradient {
+        get { appearance.isDark ? dark : light }
+        nonmutating set { projectedValue.wrappedValue = newValue }
     }
 }
 

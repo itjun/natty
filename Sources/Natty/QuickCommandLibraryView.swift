@@ -4,7 +4,7 @@ struct QuickCommandLibraryView: View {
     @ObservedObject var model: AppModel
     @ObservedObject var window: WindowState
     @ObservedObject private var store = QuickCommandStore.shared
-    @AppStorage(WorkspaceGradient.storageKey) private var gradientStyle = WorkspaceGradient.defaultStyle
+    @WorkspaceGradientPreference private var gradientStyle
     var isWorkspace = false
     let onClose: () -> Void
     @State private var query = ""

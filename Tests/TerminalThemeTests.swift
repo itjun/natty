@@ -17,6 +17,7 @@ enum TerminalThemeTests {
                && catalog.theme(id: TerminalThemeCatalog.defaultDarkID) != nil,
                "bundled Ghostty default themes exist for both appearances")
         TerminalThemeTests.checkPalettes(catalog)
+        TerminalThemeTests.checkGradientMigration()
         TerminalThemeTests.checkSoftGradients(catalog)
         for background in ["000000", "FFFFFF", "FF0000", "00FF00"] {
             var ansi = Array(repeating: "808080", count: 16)
@@ -357,9 +358,10 @@ enum TerminalThemeTests {
             (.cornerCanopy, "V3", "Corner Canopy", "顶角流弧"),
             (.gentleDome, "V4", "Gentle Dome", "浅穹微光")
         ]
-        expect(WorkspaceGradient.defaultStyle == .diagonal &&
+        expect(WorkspaceGradient.defaultStyle(isDark: false) == .topMist &&
+               WorkspaceGradient.defaultStyle(isDark: true) == .gentleDome &&
                WorkspaceGradient.allCases.map(\.id) == ["A", "B", "E", "F1", "F2", "F3"] + entries.map { $0.1 } + ["solid"],
-               "gradient identifiers, order and default remain stable")
+               "stable gradient identifiers and order with appearance-specific defaults")
         for (style, id, english, chinese) in entries {
             expect(WorkspaceGradient(rawValue: id) == style && style.title == NSLocalizedString(english, comment: ""),
                    "gradient preference and title: " + id)
@@ -577,5 +579,33 @@ enum TerminalThemeTests {
             }
             print("B2/T1 dark=\(isDark) count=\(themes.count) minimum ratios \(minima)")
         }
+    }
+
+    private static func checkGradientMigration() {
+        let expect = FamilyAppearanceTests.expect
+        let suite = "Natty.GradientMigration." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let light = WorkspaceGradient.storageKey(isDark: false)
+        let dark = WorkspaceGradient.storageKey(isDark: true)
+        let legacy = "appearance.gradientStyle"
+        defaults.set("unknown", forKey: legacy)
+        WorkspaceGradient.migrateIfNeeded(defaults: defaults)
+        expect(defaults.object(forKey: light) == nil && defaults.object(forKey: dark) == nil,
+               "invalid legacy preferences leave both defaults available")
+        defaults.set(WorkspaceGradient.solid.rawValue, forKey: legacy)
+        WorkspaceGradient.migrateIfNeeded(defaults: defaults)
+        expect([light, dark].allSatisfy { defaults.string(forKey: $0) == WorkspaceGradient.solid.rawValue },
+               "explicit solid applies to both appearances")
+        defaults.removeObject(forKey: dark)
+        defaults.set(WorkspaceGradient.diagonal.rawValue, forKey: legacy)
+        WorkspaceGradient.migrateIfNeeded(defaults: defaults)
+        expect(defaults.string(forKey: dark) == WorkspaceGradient.diagonal.rawValue, "migrate missing dark choice")
+        defaults.set(WorkspaceGradient.canopy.rawValue, forKey: dark)
+        WorkspaceGradient.migrateIfNeeded(defaults: defaults)
+        expect(defaults.string(forKey: light) == WorkspaceGradient.solid.rawValue
+            && defaults.string(forKey: dark) == WorkspaceGradient.canopy.rawValue
+            && defaults.string(forKey: legacy) == WorkspaceGradient.diagonal.rawValue,
+            "migration preserves independent preferences and the legacy value")
     }
 }

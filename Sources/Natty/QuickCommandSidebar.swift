@@ -14,7 +14,7 @@ struct QuickCommandSidebar: View {
     /// 分屏共用一列命令栏时，标题里写明命令会发给哪个终端。
     let targetTitle: String?
     @ObservedObject private var store = QuickCommandStore.shared
-    @AppStorage(WorkspaceGradient.storageKey) private var gradientStyle = WorkspaceGradient.defaultStyle
+    @WorkspaceGradientPreference private var gradientStyle
     @ObservedObject private var execution: QuickCommandSidebarExecution
     @Environment(\.windowChrome) private var chrome
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced

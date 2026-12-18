@@ -54,7 +54,7 @@ import SwiftUI
                     let styles: [WorkspaceGradient] = section == .terminals && preset == .system
                         ? WorkspaceGradient.allCases : [.solid, .diagonal, .sidebarDiffusion]
                     for style in styles {
-                        defaults.set(style.rawValue, forKey: WorkspaceGradient.storageKey)
+                        defaults.set(style.rawValue, forKey: WorkspaceGradient.storageKey(isDark: isDark))
                         for _ in 0..<5 { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
                         SidebarAppearanceTests.checkSidebarSeam(in: host.view, split: split.splitView, chrome: chrome, style: style)
                     }

@@ -36,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         CommandLineLaunch.handOffIfAnotherInstanceRuns()
         LaunchSignpost.begin()
         LegacyDefaultsMigration.runIfNeeded()
+        WorkspaceGradient.migrateIfNeeded()
         model = AppModel()
         commandArgumentPaths = CommandLineLaunch.existingCommandPaths()
         super.init()

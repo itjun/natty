@@ -145,7 +145,9 @@ enum FamilyAppearanceTests {
             }
             return nil
         }
-        defaults.set(WorkspaceGradient.solid.rawValue, forKey: WorkspaceGradient.storageKey)
+        for isDark in [false, true] {
+            defaults.set(WorkspaceGradient.solid.rawValue, forKey: WorkspaceGradient.storageKey(isDark: isDark))
+        }
         for preset in AppThemePreset.allCases + [.system] {
             driver.selectPreset(preset)
             for isDark in [false, true] {
@@ -159,7 +161,9 @@ enum FamilyAppearanceTests {
                        "settings keeps the opaque terminal base for each appearance")
             }
         }
-        defaults.set(WorkspaceGradient.defaultStyle.rawValue, forKey: WorkspaceGradient.storageKey)
+        for isDark in [false, true] {
+            defaults.set(WorkspaceGradient.defaultStyle(isDark: isDark).rawValue, forKey: WorkspaceGradient.storageKey(isDark: isDark))
+        }
         for name in ["Springfield Resident", "Prismatica", "Nord"] {
             let theme = TerminalThemeCatalog.shared.theme(id: "ghostty:" + name)!
             defaults.set(theme.palette.isDark ? "dark" : "light", forKey: TerminalAppearance.storageKey)
@@ -288,7 +292,7 @@ enum FamilyAppearanceTests {
         print("FamilyAppearanceTests passed: preset modes, legacy preference preservation, blocked overrides, preset-owned icon, settings navigation, opaque reading backgrounds, two native surfaces and retained buffers")
     }
 
-    @MainActor static func checkSettingsPanelEdges(in window: NSWindow, style: WorkspaceGradient = .defaultStyle) {
+    @MainActor static func checkSettingsPanelEdges(in window: NSWindow, style: WorkspaceGradient? = nil) {
         func navigationSplit(in view: NSView) -> NSSplitView? {
             if let split = view as? NSSplitView,
                split.identifier?.rawValue == "settings.navigationSplit" { return split }
@@ -323,6 +327,7 @@ enum FamilyAppearanceTests {
         let seam = Int((sidebarFrame.maxX * CGFloat(image.pixelsWide) / content.bounds.width).rounded())
         // 按整窗坐标取样，防止两栏各画一遍渐变，或被分区底色盖住。
         let gradient: NSBitmapImageRep?
+        let style = style ?? WorkspaceGradient.defaultStyle(isDark: chrome.isDark)
         if style == .solid {
             gradient = nil
         } else {
@@ -487,6 +492,10 @@ enum FamilyAppearanceTests {
     }
 
     @MainActor static func checkGradientCards(in window: NSWindow, size: CGSize) {
+        let isDark = AppearanceDriver.shared.isDark
+        let key = WorkspaceGradient.storageKey(isDark: isDark)
+        let otherKey = WorkspaceGradient.storageKey(isDark: !isDark)
+        let otherChoice = UserDefaults.standard.string(forKey: otherKey)
         let styles = WorkspaceGradient.allCases
         let columns = size == SettingsLayout.windowMinimumSize ? 2 : size == SettingsLayout.windowDefaultSize ? 3 : 4
         func element(_ identifier: String) -> NSObject? {
@@ -533,7 +542,7 @@ enum FamilyAppearanceTests {
                 frames.append(rect)
                 if size == SettingsLayout.windowDefaultSize {
                     press(card)
-                    expect(UserDefaults.standard.string(forKey: WorkspaceGradient.storageKey) == style.rawValue,
+                    expect(UserDefaults.standard.string(forKey: key) == style.rawValue,
                            "gradient selection persists: " + id)
                     expect(element(id).flatMap { accessibilityValue($0, "accessibilityValue") as? String } == String(localized: "In Use"),
                            "selected gradient is announced: " + id)
@@ -545,8 +554,10 @@ enum FamilyAppearanceTests {
         if size == SettingsLayout.windowDefaultSize {
             guard let reset = element("gradients.reset") else { expect(false, "gradient reset available"); return }
             press(reset)
-            expect(UserDefaults.standard.string(forKey: WorkspaceGradient.storageKey) == WorkspaceGradient.diagonal.rawValue,
-                   "reset restores diagonal")
+            expect(UserDefaults.standard.string(forKey: key) == WorkspaceGradient.defaultStyle(isDark: isDark).rawValue,
+                   "reset restores the active appearance’s gradient")
+            expect(UserDefaults.standard.string(forKey: otherKey) == otherChoice,
+                   "select and reset leave the other appearance unchanged")
         }
     }
 

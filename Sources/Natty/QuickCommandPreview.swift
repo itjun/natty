@@ -10,7 +10,7 @@ struct QuickCommandPreviewContent: View {
     let maximumWidth: CGFloat
     let onExecuted: () -> Void
     @Environment(\.windowChrome) private var chrome
-    @AppStorage(WorkspaceGradient.storageKey) private var gradientStyle = WorkspaceGradient.defaultStyle
+    @WorkspaceGradientPreference private var gradientStyle
 
     private var isCurrentTarget: Bool { model.quickCommandContext(in: window) == context }
 

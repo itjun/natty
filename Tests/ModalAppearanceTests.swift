@@ -141,13 +141,15 @@ import SwiftUI
             defaults.set(dark ? "dark" : "light", forKey: TerminalAppearance.storageKey)
             AppearanceDriver.shared.reapply()
             for style in [WorkspaceGradient.canopy, .solid] {
-                defaults.set(style.rawValue, forKey: WorkspaceGradient.storageKey)
+                defaults.set(style.rawValue, forKey: WorkspaceGradient.storageKey(isDark: dark))
                 await settle()
                 checkSurface((rootDialog.contentView as! FamilyModalBackdrop).card!, dark: dark,
                              name: "workspace confirmation \(style)", style: style)
             }
         }
-        defaults.removeObject(forKey: WorkspaceGradient.storageKey)
+        for dark in [true, false] {
+            defaults.removeObject(forKey: WorkspaceGradient.storageKey(isDark: dark))
+        }
         rootDialog.cancelOperation(nil)
         try await until { owner.childWindows?.isEmpty != false && state.quickCommandConfirmation == nil }
         print("CHECKED: actual workspace confirmation inherits light/dark appearance")
@@ -201,7 +203,7 @@ import SwiftUI
         owner.makeKeyAndOrderFront(nil)
         defer { owner.orderOut(nil) }
         for style in [WorkspaceGradient.solid, .sidebarDiffusion, .diagonal] {
-            UserDefaults.standard.set(style.rawValue, forKey: WorkspaceGradient.storageKey)
+            UserDefaults.standard.set(style.rawValue, forKey: WorkspaceGradient.storageKey(isDark: AppearanceDriver.shared.isDark))
             await settle()
             let bitmap = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
             host.cacheDisplay(in: host.bounds, to: bitmap)
@@ -215,7 +217,7 @@ import SwiftUI
                     "Quick command sidebar edge \(x) for \(style), actual=\(pixel), expected=\(expected)")
             }
         }
-        UserDefaults.standard.removeObject(forKey: WorkspaceGradient.storageKey)
+        UserDefaults.standard.removeObject(forKey: WorkspaceGradient.storageKey(isDark: AppearanceDriver.shared.isDark))
         func previewElements() -> [NSObject] {
             elements(host) + (owner.childWindows ?? []).flatMap { $0.contentView.map(elements) ?? [] }
         }
@@ -249,7 +251,7 @@ import SwiftUI
         await settle()
         expect(owner.attachedSheet == nil, "editing stays in the main page")
         for style in [WorkspaceGradient.solid, .diagonal] {
-            UserDefaults.standard.set(style.rawValue, forKey: WorkspaceGradient.storageKey)
+            UserDefaults.standard.set(style.rawValue, forKey: WorkspaceGradient.storageKey(isDark: AppearanceDriver.shared.isDark))
             await settle()
             let inputs = elements(host).compactMap { $0 as? NSTextField }.filter {
                 $0 is NSSearchField || $0 is CommandLiteralTextField
@@ -260,7 +262,7 @@ import SwiftUI
                        "library input follows \(style) without an opaque bezel over the gradient")
             }
         }
-        UserDefaults.standard.removeObject(forKey: WorkspaceGradient.storageKey)
+        UserDefaults.standard.removeObject(forKey: WorkspaceGradient.storageKey(isDark: AppearanceDriver.shared.isDark))
         let fields = elements(host)
         expect(fields.contains { ($0 as? CommandLiteralTextField)?.stringValue == item.alias }, "main page edits selected name")
         let commandFields = fields.compactMap { $0 as? CommandLiteralTextView }
