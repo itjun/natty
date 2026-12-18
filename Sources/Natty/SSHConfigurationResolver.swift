@@ -5,18 +5,32 @@ struct ResolvedSSHConfiguration: Equatable, Sendable {
     let hostName: String
     let user: String
     let port: String
+    var usesProxy = false
+    var hasRemoteCommand = false
+    var hasCustomKeepalive = false
+    var hasTimeout = false
 
     static func parse(_ data: Data) throws -> Self {
         var fields: [String: String] = [:]
         for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
             let parts = line.split(maxSplits: 1, whereSeparator: { $0 == " " || $0 == "\t" })
-            if parts.count == 2, ["hostname", "user", "port"].contains(String(parts[0])) {
+            if parts.count == 2, ["hostname", "user", "port", "proxyjump", "proxycommand", "remotecommand",
+                                   "serveraliveinterval", "serveralivecountmax", "connecttimeout"].contains(String(parts[0])) {
                 fields[String(parts[0])] = String(parts[1])
             }
         }
         guard let host = fields["hostname"], !host.isEmpty, let user = fields["user"], !user.isEmpty,
               let port = fields["port"], let number = UInt16(port), number > 0 else { throw SSHConfigurationError.invalidOutput }
-        return Self(hostName: host, user: user, port: port)
+        func specified(_ key: String) -> Bool {
+            guard let value = fields[key] else { return false }
+            return !value.isEmpty && value != "none"
+        }
+        return Self(hostName: host, user: user, port: port,
+                    usesProxy: specified("proxyjump") || specified("proxycommand"),
+                    hasRemoteCommand: specified("remotecommand"),
+                    hasCustomKeepalive: (fields["serveraliveinterval"] ?? "0") != "0"
+                        || (fields["serveralivecountmax"] ?? "3") != "3",
+                    hasTimeout: specified("connecttimeout"))
     }
 }
 

@@ -10,6 +10,7 @@ struct SSHHost: Identifiable, Equatable, Hashable {
     /// Name of the `Include`d file that declared this alias (without extension), such as
     /// `02-demo-main`. Nil for hosts declared in `~/.ssh/config` itself.
     var source: String? = nil
+    var hasExplicitKeepalive = false
 
     var id: String { alias }
 
@@ -128,6 +129,7 @@ enum SSHConfig {
         var hostName: String?
         var user: String?
         var port: String?
+        var keepalive: String?
 
         func applies(to alias: String) -> Bool {
             for pattern in patterns where pattern.hasPrefix("!") && pattern.count > 1 {
@@ -143,6 +145,7 @@ enum SSHConfig {
         var section: Int?
         /// Set once a `Host` or `Match` has been seen. Keywords before that apply to every host.
         var sawBlock = false
+        var matchPatterns: [String]?
     }
 
     private static func parse(
@@ -171,6 +174,7 @@ enum SSHConfig {
             case "host":
                 guard !args.isEmpty else { continue }
                 cursor.sawBlock = true
+                cursor.matchPatterns = nil
                 sections.append(HostSection(patterns: args, hostName: nil, user: nil, port: nil))
                 cursor.section = sections.count - 1
                 for alias in args where isConcreteAlias(alias) {
@@ -184,6 +188,12 @@ enum SSHConfig {
             case "match":
                 cursor.sawBlock = true
                 cursor.section = nil
+                // 只缩小明确的 originalhost 范围。涉及最终主机名、exec 等条件时保守交由 OpenSSH 决定。
+                if args.count == 2 && args[0].lowercased() == "originalhost" {
+                    cursor.matchPatterns = args[1].split(separator: ",").map(String.init)
+                } else {
+                    cursor.matchPatterns = ["*"]
+                }
             case "include":
                 for pattern in args {
                     for file in expandInclude(pattern) {
@@ -198,6 +208,13 @@ enum SSHConfig {
                             sourceLabel: SSHConfig.sourceLabel(for: file)
                         )
                     }
+                }
+            case "serveralivecountmax", "serveraliveinterval":
+                // ssh -G 无法区分显式设置的 0/3 和 OpenSSH 内置默认值。
+                if let patterns = cursor.matchPatterns {
+                    sections.append(HostSection(patterns: patterns, keepalive: args.first))
+                } else {
+                    assignIfEmpty(\.keepalive, args.first, cursor: cursor, sections: &sections)
                 }
             case "hostname":
                 assignIfEmpty(\.hostName, args.first, cursor: cursor, sections: &sections)
@@ -243,7 +260,8 @@ enum SSHConfig {
             if user == nil { user = section.user }
             if port == nil { port = section.port }
         }
-        return SSHHost(alias: alias, hostName: hostName, user: user, port: port)
+        return SSHHost(alias: alias, hostName: hostName, user: user, port: port,
+                       hasExplicitKeepalive: sections.contains { $0.keepalive != nil && $0.applies(to: alias) })
     }
 
     /// Relative include paths are read from `~/.ssh`, matching OpenSSH's user config.

@@ -85,6 +85,23 @@ enum SSHConfigTests {
         expect(leadingResult.hosts.first?.user == "shared", "a user before the first Host is the first obtained value")
         expect(leadingResult.hosts.first?.hostName == "only.example", "host name still comes from the Host block")
 
+        let conditional = root.appendingPathComponent("conditional.conf")
+        try! """
+        Host alpha beta
+        Match originalhost alpha
+            ServerAliveInterval 0
+        """.write(to: conditional, atomically: true, encoding: .utf8)
+        let settings = SSHConfig.load(from: conditional).hosts
+        expect(settings.first?.hasExplicitKeepalive == true && settings.last?.hasExplicitKeepalive == false,
+               "显式关闭保活应只影响匹配的别名")
+        try! """
+        Host alpha
+        Match all
+            ServerAliveCountMax 3
+        """.write(to: conditional, atomically: true, encoding: .utf8)
+        expect(SSHConfig.load(from: conditional).hosts.first?.hasExplicitKeepalive == true,
+               "Match 中显式配置的默认值也要保留")
+
         let equals = root.appendingPathComponent("equals.conf")
         try! """
         Host eq
