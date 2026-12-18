@@ -106,10 +106,15 @@ enum TerminalRestorationTests {
         let model = AppModel()
         MainWindowManager.shared.attach(model: model)
         model.restoreLastSession()
+        // 登录环境返回前，Dock 和应用激活可能连续请求显示同一个窗口。
+        model.revealForReopen()
+        model.revealForReopen()
         for _ in 0..<250 { if model.tabs.count == ids.count { break }; try await Task.sleep(for: .milliseconds(20)) }
-        expect(model.tabs.count == ids.count, "All saved terminals must reopen")
+        expect(model.tabs.map(\.id) == ids, "激活窗口不能在恢复期间插入额外终端")
         expect(model.tabs.allSatisfy { $0.generation == 3 }, "Cold launch must keep each terminal's process generation")
         let state = model.window(for: windowID)!
+        expect(state.selectedTabID == ids[0], "恢复后应保留原选中终端")
+        model.revealForReopen()
         let native = MainWindowManager.shared.window(for: state)!
         native.setContentSize(NSSize(width: 1000, height: 600))
         defer { for id in ids { SSHTerminalRegistry.destroy("\(id.uuidString)#3") }; native.orderOut(nil) }
@@ -119,6 +124,8 @@ enum TerminalRestorationTests {
                        restoration: model.tabs.first(where: { $0.id == id })!.restoration)
         }
         for _ in 0..<250 { if views.values.allSatisfy({ $0.processHost!.process.shellPid > 0 }) { break }; try await Task.sleep(for: .milliseconds(20)) }
+        expect(model.sidebarOrder(in: state) == ids && state.selectedTabID == ids[0],
+               "异步打开完成后不应增加标签、改变顺序或抢走选中状态")
         for (index, id) in ids.enumerated() {
             let host = views[id]!.processHost!
             expect(host.process.shellPid > 0, "Restored terminal must accept input")

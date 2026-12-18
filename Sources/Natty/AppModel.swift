@@ -132,6 +132,14 @@ final class AppModel: ObservableObject {
     private var panelRowsCache: [UUID: (inputs: PanelRowsInputs, rows: [TerminalPanelRow], rowIndex: [UUID: Int])] = [:]
     /// Set once the saved terminals are back (or there were none).
     private var sessionRestored = false
+    private var isRestoringSession = false
+    /// 启动期间可能连续收到激活和重新打开通知，合并为一次空窗口检查。
+    private var isReopenPending = false
+    /// 打开请求可能正在等待登录环境，此时即使还没插入标签也不能补开默认终端。
+    private var pendingTerminalOpens = 0
+    private var needsDefaultTerminal: Bool {
+        sessionRestored && !isQuitting && tabs.isEmpty && pendingTerminalOpens == 0
+    }
     /// Opens from Finder, `open`, other apps, or the command line that arrived before the
     /// saved session was back. A cold launch delivers them before `restoreLastSession` runs.
     private var openRequestsAwaitingRestore: [() -> Void] = []
@@ -173,8 +181,11 @@ final class AppModel: ObservableObject {
 
     /// Dock icon / `open -b` with no path: bring the one terminal window forward.
     func revealForReopen() {
-        if sidebarOrder(in: mainWindow).isEmpty {
-            openLocalTerminal(at: nil, in: mainWindow)
+        guard !isQuitting else { return }
+        // 窗口先于终端显示。恢复期间侧栏为空，不能据此判断没有会话。
+        if !sessionRestored { isReopenPending = true }
+        if needsDefaultTerminal {
+            openLocalTerminal(in: mainWindow, isDefault: true)
         } else {
             activate(mainWindow)
         }
@@ -972,10 +983,12 @@ final class AppModel: ObservableObject {
             selectOnly(only, in: home)
             return
         }
+        pendingTerminalOpens += 1
         target.hostPickerPresented = false
         activate(target)
         showSection(.terminals, in: target)
         Task {
+            defer { pendingTerminalOpens -= 1 }
             let environment = await SSHLaunchEnvironment.shared.get()
             guard !Task.isCancelled, windows.contains(where: { $0.id == target.id }) else { return }
             launchEnvironment = environment
@@ -1020,17 +1033,23 @@ final class AppModel: ObservableObject {
 
     /// Multiple hosts share workspace membership, with independent panels unless a layout was requested.
     func openHosts(_ aliases: [String], in window: WindowState? = nil, layout: WorkspaceLayout? = nil, name: String? = nil) {
+        if isRestoringSession {
+            runAfterRestore { [weak self] in self?.openHosts(aliases, in: window, layout: layout, name: name) }
+            return
+        }
         let aliases = aliases
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         guard !aliases.isEmpty else { return }
         let target = window ?? keyWindow ?? mainWindow
+        pendingTerminalOpens += 1
         target.hostPickerPresented = false
         activate(target)
         showSection(.terminals, in: target)
         // A host 1Panel wrote a moment ago should show its address, not just the alias.
         reloadHosts()
         Task {
+            defer { pendingTerminalOpens -= 1 }
             let environment = await SSHLaunchEnvironment.shared.get()
             guard !Task.isCancelled else { return }
             launchEnvironment = environment
@@ -1059,7 +1078,15 @@ final class AppModel: ObservableObject {
     /// Opens a local login shell, in the user home directory unless `path` names another folder.
     /// `initialInput` is typed into the new shell once, right after it starts.
     func openLocalTerminal(at path: String? = nil, initialInput: String? = nil, startupCommand: String? = nil, in window: WindowState? = nil,
-                           reuseExisting: Bool = false, searchAllWindows: Bool = false) {
+                           reuseExisting: Bool = false, searchAllWindows: Bool = false, isDefault: Bool = false) {
+        if isRestoringSession {
+            if isDefault { isReopenPending = true; return }
+            runAfterRestore { [weak self] in
+                self?.openLocalTerminal(at: path, initialInput: initialInput, startupCommand: startupCommand,
+                                        in: window, reuseExisting: reuseExisting)
+            }
+            return
+        }
         let requested = path ?? LocalTerminal.homeDirectory
         guard let directory = ExternalOpen.validatedDirectory(requested) else {
             reportInvalidDirectory(requested)
@@ -1067,21 +1094,28 @@ final class AppModel: ObservableObject {
         }
         guard let target = window ?? keyWindow else { return }
         target.hostPickerPresented = false
-        activate(target)
-        showSection(.terminals, in: target)
         let canReuse = reuseExisting && initialInput == nil && startupCommand == nil
         if canReuse, let match = reusableLocalTerminal(at: directory, in: target, searchAllWindows: searchAllWindows) {
             let owner = self.window(containing: match) ?? target
+            showSection(.terminals, in: owner)
             selectOnly(match, in: owner)
             activate(owner)
             return
         }
         let pendingKey = target.id.uuidString + ":" + directory
         if canReuse, !pendingLocalOpens.insert(pendingKey).inserted { return }
+        // 激活窗口可能同步触发下一次通知，先登记本次打开请求。
+        pendingTerminalOpens += 1
+        activate(target)
+        showSection(.terminals, in: target)
         Task {
-            defer { if canReuse { pendingLocalOpens.remove(pendingKey) } }
+            defer {
+                if canReuse { pendingLocalOpens.remove(pendingKey) }
+                pendingTerminalOpens -= 1
+            }
             let environment = await SSHLaunchEnvironment.shared.get()
             guard !Task.isCancelled, windows.contains(where: { $0.id == target.id }) else { return }
+            if isDefault && (isQuitting || !tabs.isEmpty || pendingTerminalOpens > 1) { return }
             launchEnvironment = environment
             if canReuse, let match = reusableLocalTerminal(at: directory, in: target, searchAllWindows: searchAllWindows) {
                 let owner = self.window(containing: match) ?? target
@@ -1210,7 +1244,7 @@ final class AppModel: ObservableObject {
     }
 
     func launchQuickCommand(_ request: QuickCommandRunRequest, in window: WindowState) async throws {
-        guard quickCommandContext(in: window) == request.context else { throw QuickCommandError.changedTarget }
+        guard !isRestoringSession, quickCommandContext(in: window) == request.context else { throw QuickCommandError.changedTarget }
         if let host = request.context.host {
             guard QuickCommand.validHost(host) else { throw QuickCommandError.invalidHost }
             let environment = await SSHLaunchEnvironment.shared.get()
@@ -1230,6 +1264,8 @@ final class AppModel: ObservableObject {
     /// Reopens the main window and the terminals that were on screen when the app last quit.
     /// The window appears at once; terminals follow as soon as the login environment is known.
     func restoreLastSession() {
+        guard !sessionRestored, !isRestoringSession else { return }
+        isRestoringSession = true
         if networkRecoveryMonitor == nil {
             let monitor = NetworkRecoveryMonitor { [weak self] in self?.networkDidRecover() }
             networkRecoveryMonitor = monitor
@@ -1247,17 +1283,10 @@ final class AppModel: ObservableObject {
         showRestoredWindows()
         Task {
             let environment = await SSHLaunchEnvironment.shared.get()
-            guard !Task.isCancelled else {
-                acceptSessionWrites = true
-                finishRestore()
-                return
-            }
-            if !tabs.isEmpty {
-                acceptSessionWrites = true
-                persistSession()
-                finishRestore()
-                return
-            }
+            // 启动前已受理的打开请求也要保留，不能让它们覆盖整份存档。
+            let earlyTabs = tabs
+            if !earlyTabs.isEmpty { restoreWindowStates(snapshot) }
+            reloadHosts()
             launchEnvironment = environment
             tabs = snapshot.tabs.compactMap { item in
                 if let preview = item.preview {
@@ -1284,6 +1313,8 @@ final class AppModel: ObservableObject {
                 }
                 return nil
             }
+            let restoredIDs = Set(tabs.map(\.id))
+            tabs.append(contentsOf: earlyTabs.filter { !restoredIDs.contains($0.id) })
             let live = Set(tabs.map(\.id))
             let terminals = Set(tabs.filter(\.hasTerminal).map(\.id))
             commandSidebars = Dictionary(uniqueKeysWithValues: snapshot.tabs.compactMap { item in
@@ -1316,9 +1347,14 @@ final class AppModel: ObservableObject {
     private func finishRestore() {
         LaunchSignpost.signposter.emitEvent("Session Restored")
         SSHTerminalRegistry.startMonitoring()
+        isRestoringSession = false
         sessionRestored = true
         let queued = openRequestsAwaitingRestore
         openRequestsAwaitingRestore = []
+        let needsDefault = isReopenPending && queued.isEmpty && needsDefaultTerminal
+        isReopenPending = false
+        // Finder、命令行和外部 URL 的明确打开请求优先。
+        if needsDefault { openLocalTerminal(in: mainWindow, isDefault: true) }
         for open in queued {
             open()
         }
@@ -1964,6 +2000,10 @@ final class AppModel: ObservableObject {
     }
 
     private func add(_ tab: TerminalTab, placement: PanePlacement, beside id: UUID, in window: WindowState) {
+        if isRestoringSession {
+            runAfterRestore { [weak self] in self?.add(tab, placement: placement, beside: id, in: window) }
+            return
+        }
         let sourceIndex = tabs.firstIndex { $0.id == id }
         switch placement {
         case .split(let edge) where sourceIndex != nil:
