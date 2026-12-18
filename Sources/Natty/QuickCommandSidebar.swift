@@ -18,7 +18,7 @@ struct QuickCommandSidebar: View {
     @ObservedObject private var execution: QuickCommandSidebarExecution
     @Environment(\.windowChrome) private var chrome
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
-    @Namespace private var commandSelection
+    @State private var isKeyboardSelection = false
     @State private var copiedCommandID: UUID?
     @FocusState private var isListFocused: Bool
     private static let listSpacing: CGFloat = 4
@@ -133,6 +133,7 @@ struct QuickCommandSidebar: View {
             let current = commands.firstIndex { $0.id == selectedCommandID }
             let next = current.map { min(max($0 + (press.key == .downArrow ? 1 : -1), 0), commands.count - 1) }
                 ?? (press.key == .downArrow ? 0 : commands.count - 1)
+            isKeyboardSelection = true
             selectedCommandID = commands[next].id
             execution.error = nil
             return .handled
@@ -159,6 +160,7 @@ struct QuickCommandSidebar: View {
     private func selectCommand(_ item: QuickCommand) {
         if let sessionID = context.sessionID { SSHTerminalRegistry.selectForCommandList(sessionID) }
         model.selectOnly(tabID, in: window, focusTerminal: false)
+        isKeyboardSelection = false
         selectedCommandID = item.id
         execution.error = nil
         isListFocused = true
@@ -166,7 +168,8 @@ struct QuickCommandSidebar: View {
 
     private func commandRow(_ item: QuickCommand, number: Int) -> some View {
         QuickCommandSidebarRow(item: item, number: number, isSelected: selectedCommandID == item.id,
-                              selection: commandSelection, select: { selectCommand(item) })
+                              isKeyboardTarget: isListFocused && isKeyboardSelection && selectedCommandID == item.id,
+                              select: { selectCommand(item) })
     }
 
     private func commandDetails(_ item: QuickCommand) -> some View {
@@ -183,10 +186,22 @@ struct QuickCommandSidebar: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("quickCommands.preview." + tabID.uuidString)
                 Button { copy(item) } label: {
-                    Label(copiedCommandID == item.id ? "Copied" : "Copy",
-                          systemImage: copiedCommandID == item.id ? "checkmark" : "doc.on.doc")
+                    let copied = copiedCommandID == item.id
+                    HStack(spacing: 4) {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            .frame(width: 16)
+                            .contentTransition(.opacity)
+                            .animation(isMotionReduced ? nil : Theme.Motion.glide(Theme.Motion.selection), value: copied)
+                        // 预留当前语言下较宽的文案，成功反馈不会挤动正文。
+                        ZStack {
+                            Text("Copy").opacity(copied ? 0 : 1)
+                            Text("Copied").opacity(copied ? 1 : 0)
+                        }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(copied ? Text("Copied") : Text("Copy"))
                 }
-                .buttonStyle(FamilyButtonStyle())
+                .buttonStyle(FlatActionStyle(chrome: chrome, inset: 4))
                 .font(Theme.Font.rowMeta).controlSize(.small)
                 .accessibilityIdentifier("quickCommands.copy." + item.id.uuidString)
             }
@@ -200,12 +215,6 @@ struct QuickCommandSidebar: View {
         .padding(.bottom, 12)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("quickCommands.details." + tabID.uuidString)
-        .keyframeAnimator(initialValue: 1.0, trigger: item.id) { view, progress in
-            view.opacity(progress).offset(y: CGFloat(-3 * (1 - progress)))
-        } keyframes: { _ in
-            MoveKeyframe(isMotionReduced ? 1.0 : 0.0)
-            CubicKeyframe(1.0, duration: 0.16)
-        }
     }
 
     private func commandText(_ item: QuickCommand) -> some View {
@@ -223,8 +232,10 @@ private struct QuickCommandSidebarRow: View {
     let item: QuickCommand
     let number: Int
     let isSelected: Bool
-    let selection: Namespace.ID
+    let isKeyboardTarget: Bool
     let select: () -> Void
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.windowChrome) private var chrome
     @Environment(\.controlActiveState) private var controlActiveState
     @State private var isHovered = false
@@ -232,6 +243,8 @@ private struct QuickCommandSidebarRow: View {
     var body: some View {
         let isActive = controlActiveState != .inactive
         let rowChrome = chrome.auxiliaryRowChrome(isSelected: isSelected, isActive: isActive)
+        let selectedFill = chrome.auxiliarySelection(isActive: isActive)
+            .opacity(reduceTransparency || contrast == .increased ? 1 : 0.85)
         Button(action: select) {
             HStack(alignment: .top, spacing: Theme.Space.s) {
                 Text(verbatim: String(number)).font(Theme.Font.row).monospacedDigit()
@@ -267,9 +280,9 @@ private struct QuickCommandSidebarRow: View {
         }
         .help(item.alias + "\n" + item.command + "\n" + String(localized: "Drag into a terminal to run"))
         .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
-        .background(MovingSelection(namespace: selection, isSelected: isSelected,
-                                    fill: isSelected ? chrome.auxiliarySelection(isActive: isActive)
-                                        : (isHovered ? chrome.hoverFill : .clear), duration: 0.195))
+        .background(RowHighlight(isSelected: isSelected,
+                                 fill: isSelected ? selectedFill : (isHovered ? chrome.hoverFill : .clear),
+                                 isKeyboardTarget: isKeyboardTarget))
         .onHover { isHovered = $0 }
     }
 }

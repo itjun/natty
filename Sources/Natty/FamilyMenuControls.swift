@@ -77,6 +77,7 @@ struct FamilyPicker<Value: Hashable>: View {
                 Image(systemName: "chevron.down").font(.system(size: 12))
                     .frame(width: 16, height: 16)
                     .rotationEffect(.degrees(presented ? 180 : 0))
+                    .animation(reduceMotion ? nil : Theme.Motion.glide(Theme.Motion.selection), value: presented)
             }
             .font(Theme.Font.body)
             .foregroundStyle(chrome.text)
@@ -85,7 +86,6 @@ struct FamilyPicker<Value: Hashable>: View {
             .background(RoundedRectangle(cornerRadius: 4).fill(
                 chrome.gradientControlFill(for: gradientStyle, isFocused: presented) ?? (presented ? chrome.sidebarBackground : chrome.elevated)))
             .familyFocusRing(presented)
-            .animation(reduceMotion ? nil : .timingCurve(0.38, 0, 0.24, 1, duration: 0.2), value: presented)
         }
         .accessibilityLabel(Text(verbatim: settingsControlTitle ?? options.first { $0.0 == value }?.1 ?? ""))
         .accessibilityValue(Text(verbatim: options.first { $0.0 == value }?.1 ?? ""))

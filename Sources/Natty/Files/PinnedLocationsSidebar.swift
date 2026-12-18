@@ -129,9 +129,8 @@ private struct PinnedLocationRow: View {
         }.buttonStyle(FamilyButtonStyle()).help(item.path).accessibilityAddTraits(selected ? [.isSelected] : [])
         .foregroundStyle(rowChrome.text)
         .background(
-            RoundedRectangle(cornerRadius: Theme.Radius.control)
-                .fill(selected ? chrome.sessionSelection(isActive: isActive)
-                      : (isHovered ? chrome.hoverFill : Color.clear))
+            RowHighlight(isSelected: selected, fill: selected ? chrome.sessionSelection(isActive: isActive)
+                         : (isHovered ? chrome.hoverFill : Color.clear))
         )
         .onHover { isHovered = $0 }
         .accessibilityElement(children: .contain)

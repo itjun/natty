@@ -95,26 +95,11 @@ struct WorkspaceSidebarToggle: View {
                 .frame(width: Theme.Toolbar.height, height: Theme.Toolbar.height)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(WorkspaceSidebarButtonStyle(chrome: WindowChrome.resolve(isDark: appearance.isDark)))
+        .buttonStyle(FlatActionStyle(chrome: WindowChrome.resolve(isDark: appearance.isDark)))
         .help(shortcut.title + " (" + AppShortcuts.display(for: shortcut) + ")")
         .accessibilityLabel(shortcut.title)
         .accessibilityIdentifier(identifier)
         .preferredColorScheme(appearance.interfaceColorScheme)
-    }
-}
-
-private struct WorkspaceSidebarButtonStyle: ButtonStyle {
-    let chrome: WindowChrome
-    @State private var isHovered = false
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .foregroundStyle(chrome.text)
-            .background(configuration.isPressed ? chrome.secondarySelectionFill
-                        : isHovered ? chrome.hoverFill : .clear,
-                        in: RoundedRectangle(cornerRadius: Theme.Radius.control))
-            .onHover { isHovered = $0 }
-            .clickableCursor()
     }
 }
 

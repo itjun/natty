@@ -133,7 +133,7 @@ import SwiftUI
                     Color(.sRGB, red: 0, green: 1, blue: 0).zIndex(1)
                     TerminalCanvas.terminalSplitMask(
                         layout: bounds, frames: frames, focusedID: focusedID, isDark: isDark,
-                        isMaskEnhanced: false, animation: nil)
+                        isContrastProtected: false, animation: nil)
                 }
                 .frame(width: bounds.width, height: bounds.height)
                 let bitmap = NSBitmapImageRep(cgImage: ImageRenderer(content: panes).cgImage!)

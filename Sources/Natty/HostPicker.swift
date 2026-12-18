@@ -8,15 +8,13 @@ struct HostPicker: View {
     @Environment(\.windowChrome) private var chrome
     @Environment(\.workspaceGradientStyle) private var gradientStyle
     @Environment(\.controlActiveState) private var controlActiveState
-    @Environment(\.accessibilityReduceMotion) private var isMotionReduced
-    @Namespace private var hostSelection
-    @State private var hasAppeared = false
     @ObservedObject var model: AppModel
     @ObservedObject var window: WindowState
     @State private var query = ""
     @State private var highlighted: String?
     /// Set only by ↑↓, so hovering never scrolls the list under the mouse.
     @State private var keyboardTarget: String?
+    @State private var hoveredAlias: String?
     @State private var ticked: [String] = []
     @FocusState private var searchFocused: Bool
 
@@ -170,7 +168,6 @@ struct HostPicker: View {
                                 }
                             }
                         }
-                        .animation(isMotionReduced ? nil : Theme.Motion.glide(0.17), value: query)
                         .padding(.horizontal, Theme.Space.l)
                         .padding(.bottom, Theme.Space.l)
                     }
@@ -210,12 +207,7 @@ struct HostPicker: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(gradientStyle == .solid ? chrome.background : Color.clear)
-        .opacity(hasAppeared || isMotionReduced ? 1 : 0.47)
-        .scaleEffect(hasAppeared || isMotionReduced ? 1 : 0.988)
-        .offset(y: hasAppeared || isMotionReduced ? 0 : -9)
-        .animation(isMotionReduced ? nil : Theme.Motion.glide(0.215), value: hasAppeared)
         .onAppear {
-            hasAppeared = true
             highlighted = orderedAliases.first
         }
     }
@@ -276,6 +268,7 @@ struct HostPicker: View {
         let rowChrome = isTicked
             ? chrome.categoryRowChrome(isSelected: true, isActive: isActive)
             : chrome.sessionRowChrome(isSelected: isHighlighted, isActive: isActive)
+        let selectedFill = isTicked ? chrome.categorySelection(isActive: isActive) : chrome.sessionSelection(isActive: isActive)
         let openCount = model.openSessionCount(alias: host.alias)
         let browsedDirectory = forFiles ? model.browsedDirectory(for: host.alias, in: window) : nil
         return HStack(spacing: Theme.Space.s) {
@@ -319,10 +312,11 @@ struct HostPicker: View {
         .frame(minHeight: SheetLayout.pickerRowHeight)
         .padding(.vertical, Theme.Space.xs)
         .background(
-            MovingSelection(namespace: hostSelection, isSelected: isHighlighted && !isTicked,
-                            fill: rowFill(highlighted: isHighlighted, ticked: isTicked),
-                            shape: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous),
-                            duration: 0.145)
+            RowHighlight(isSelected: isSelected,
+                         fill: isSelected ? selectedFill
+                             : (hoveredAlias == host.alias ? chrome.hoverFill : .clear),
+                         shape: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous),
+                         isKeyboardTarget: keyboardTarget == host.alias)
         )
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
@@ -335,8 +329,13 @@ struct HostPicker: View {
             highlighted = host.alias
         }
         .clickableCursor()
+        .onHover { hovering in
+            if hovering { hoveredAlias = host.alias }
+            else if hoveredAlias == host.alias { hoveredAlias = nil }
+        }
         .onTapGesture(count: 2) { open([host.alias]) }
         .onTapGesture {
+            keyboardTarget = nil
             if NSEvent.modifierFlags.contains(.command) {
                 toggleTick(host.alias)
                 highlighted = host.alias
@@ -345,16 +344,6 @@ struct HostPicker: View {
                 highlighted = host.alias
             }
         }
-    }
-
-    private func rowFill(highlighted: Bool, ticked: Bool) -> Color {
-        if ticked {
-            return chrome.categorySelection(isActive: controlActiveState != .inactive)
-        }
-        if highlighted {
-            return chrome.sessionSelection(isActive: controlActiveState != .inactive)
-        }
-        return Color.clear
     }
 
     private func toggleTick(_ alias: String) {

@@ -13,8 +13,6 @@ struct RootView: View {
     @AppStorage(SidebarLayout.widthKey) private var sidebarWidth: Double = SidebarLayout.defaultWidth
     @Environment(\.controlActiveState) private var controlActiveState
     @Environment(\.colorSchemeContrast) private var contrast
-    @Namespace private var navigationSelection
-    @Namespace private var sessionSelection
     @StateObject private var dropRelay = CanvasDropRelay()
     @StateObject private var pinnedLocationDrag = PinnedLocationDragArea()
     @State private var renamingPanelID: UUID?
@@ -250,7 +248,7 @@ struct RootView: View {
 
     private func navigationRow(_ title: LocalizedStringKey, symbol: String, active: Bool,
                                action: @escaping () -> Void) -> some View {
-        SidebarNavigationRow(title: title, symbol: symbol, isSelected: active, selection: navigationSelection, action: action)
+        SidebarNavigationRow(title: title, symbol: symbol, isSelected: active, action: action)
     }
 
     private var sidebarList: some View {
@@ -334,8 +332,7 @@ struct RootView: View {
             .frame(height: SidebarLayout.sectionHeaderHeight).contentShape(Rectangle())
         }
         .buttonStyle(FamilyButtonStyle())
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.control)
-            .fill(isHovered ? sidebarHoverFill : Color.clear))
+        .background(RowHighlight(isSelected: false, fill: isHovered ? sidebarHoverFill : .clear))
         .accessibilityIdentifier("sidebar.group.\(group.rawValue)")
         .accessibilityLabel(Text(String(format: String(localized: "Toggle %@ Group"), group.title)))
         .accessibilityValue(Text(collapsed ? "Collapsed" : "Expanded"))
@@ -701,8 +698,7 @@ struct RootView: View {
         .foregroundStyle(sidebarChrome.text)
         .padding(.horizontal, Theme.Space.s)
         .frame(height: SidebarLayout.rowHeight)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.control)
-            .fill(isHovered ? sidebarHoverFill : Color.clear))
+        .background(RowHighlight(isSelected: false, fill: isHovered ? sidebarHoverFill : .clear))
         }
     }
 
@@ -712,9 +708,8 @@ struct RootView: View {
     }
 
     private func sessionBackground(_ tabID: UUID, isSelected: Bool, isHovered: Bool) -> some View {
-        // 多选时其余选中行保留各自的底色，只有当前会话参与滑动。
-        MovingSelection(namespace: sessionSelection, isSelected: isSelected && window.selectedTabID == tabID,
-                        fill: rowFill(selected: isSelected, hovered: isHovered, tabID: tabID))
+        RowHighlight(isSelected: isSelected,
+                     fill: rowFill(selected: isSelected, hovered: isHovered, tabID: tabID))
     }
 
     private func rowFill(selected: Bool, hovered: Bool, tabID: UUID) -> Color {
@@ -781,9 +776,9 @@ private struct SidebarNavigationRow: View {
             .foregroundStyle(rowChrome.text)
             .padding(.horizontal, 12).frame(height: 40)
             .background(
-                MovingSelection(namespace: selection, isSelected: isSelected,
-                                fill: isSelected ? chrome.categorySelection(isActive: isActive)
-                                    : (isHovered ? chrome.hoverFill : Color.clear))
+                RowHighlight(isSelected: isSelected,
+                             fill: isSelected ? chrome.categorySelection(isActive: isActive)
+                                 : (isHovered ? chrome.hoverFill : Color.clear))
             )
             .contentShape(Rectangle())
         }

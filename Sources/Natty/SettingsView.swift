@@ -503,9 +503,10 @@ private struct SettingsNavigationRow: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: SettingsLayout.navRowHeight)
                 .background(
-                    RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                        .fill(isSelected ? chrome.categorySelection(isActive: isActive)
-                              : (isHovered || isKeyboardFocused ? chrome.hoverFill : Color.clear))
+                    RowHighlight(isSelected: isSelected, fill: isSelected ? chrome.categorySelection(isActive: isActive)
+                                 : (isHovered || isKeyboardFocused ? chrome.hoverFill : Color.clear),
+                                 shape: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous),
+                                 isKeyboardTarget: isKeyboardFocused)
                 )
                 .contentShape(Rectangle())
         }
@@ -537,9 +538,9 @@ private struct AppearanceModeSegment: View {
             .padding(.horizontal, Theme.Space.m)
             .frame(height: SettingsLayout.segmentHeight)
             .background(
-                RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-                    .fill(isSelected ? chrome.categorySelection(isActive: isActive)
-                          : (isHovered ? chrome.hoverFill : Color.clear))
+                RowHighlight(isSelected: isSelected, fill: isSelected ? chrome.categorySelection(isActive: isActive)
+                             : (isHovered ? chrome.hoverFill : Color.clear),
+                             shape: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous))
             )
             .contentShape(Rectangle())
         }

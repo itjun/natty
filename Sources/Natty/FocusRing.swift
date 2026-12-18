@@ -8,6 +8,35 @@ struct PreviewCardButtonStyle: PrimitiveButtonStyle {
     }
 }
 
+/// 仅给工作区的扁平操作控件着色，保留按钮自身的键盘与辅助功能行为。
+struct FlatActionStyle: ButtonStyle {
+    let chrome: WindowChrome
+    var inset: CGFloat = 0
+    @State private var isHovered = false
+    @Environment(\.accessibilityReduceMotion) private var isMotionReduced
+    @Environment(\.accessibilityReduceTransparency) private var isOpaque
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        let pressed = isEnabled && configuration.isPressed
+        let hover = isEnabled && isHovered
+        let alpha = pressed ? (chrome.isDark ? 0.22 : 0.15) : (chrome.isDark ? 0.10 : 0.065)
+        let fill = isOpaque ? (pressed ? chrome.secondarySelectionFill : chrome.hoverFill) : chrome.accent.opacity(alpha)
+        configuration.label
+            .padding(.horizontal, inset)
+            .foregroundStyle(chrome.text)
+            .background {
+                RoundedRectangle(cornerRadius: Theme.Radius.control)
+                    .fill(pressed || hover ? fill : .clear)
+                    .animation(isMotionReduced ? nil : Theme.Motion.glide(hover ? Theme.Motion.hover : Theme.Motion.release), value: hover)
+                    .animation(isMotionReduced ? nil : Theme.Motion.glide(pressed ? Theme.Motion.press : Theme.Motion.release), value: pressed)
+            }
+            .contentShape(Rectangle())
+            .onHover { isHovered = $0 }
+            .clickableCursor()
+    }
+}
+
 struct FamilyButtonStyle: PrimitiveButtonStyle {
     enum Kind { case plain, primary, secondary }
     var kind: Kind = .plain
@@ -88,7 +117,6 @@ extension View {
 private struct DefaultRowSurface: ViewModifier {
     @Environment(\.windowChrome) private var chrome
     @Environment(\.controlActiveState) private var activeState
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.isFocused) private var focused
     @State private var hovered = false
     var selected: Bool
@@ -99,10 +127,10 @@ private struct DefaultRowSurface: ViewModifier {
     func body(content: Content) -> some View {
         content
             .background {
-                RoundedRectangle(cornerRadius: radius)
-                    .fill(chrome.isThemeTinted || chrome.isSystem
-                          ? (selected ? chrome.auxiliarySelection(isActive: activeState != .inactive) : hovered ? chrome.hoverFill : .clear)
-                          : legacyFill)
+                let fill = selected ? chrome.auxiliarySelection(isActive: activeState != .inactive)
+                    : (hovered ? chrome.hoverFill : Color.clear)
+                RowHighlight(isSelected: selected, fill: chrome.isThemeTinted || chrome.isSystem ? fill : legacyFill,
+                             shape: RoundedRectangle(cornerRadius: radius), isKeyboardTarget: selected && focused && isKeyboardTarget)
             }
             .onHover { hovered = $0 }
     }

@@ -252,12 +252,10 @@ private struct FileEndpointPanel: View {
                     FileColumnHeader(workspace: workspace, column: column, width: width) {
                         FileEndpointTitle(workspace: workspace, column: column)
                     }
-                    .opacity(isDimmed ? TerminalCanvas.unfocusedHeaderOpacity : 1)
+                    .foregroundStyle(isDimmed ? chrome.secondary : chrome.text)
                     .animation(shadeAnimation, value: isDimmed)
                 }
                 FileColumnView(workspace: workspace, column: column).id(column.id)
-                    .opacity(isDimmed ? TerminalCanvas.unfocusedBodyOpacity : 1)
-                    .animation(shadeAnimation, value: isDimmed)
                     .onChange(of: column.id, initial: true) { workspace.loadIfNeeded(column) }
             } else {
                 VStack(spacing: Theme.Space.m) {
@@ -266,8 +264,6 @@ private struct FileEndpointPanel: View {
 
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .opacity(isDimmed ? TerminalCanvas.unfocusedBodyOpacity : 1)
-                .animation(shadeAnimation, value: isDimmed)
             }
         }
         .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)

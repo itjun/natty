@@ -518,7 +518,7 @@ private struct CommandLibraryRow: View {
                     .accessibilityHidden(true)
             }
         }
-        .background(rowFill(isActive: isActive), in: shape)
+        .background(RowHighlight(isSelected: isSelected, fill: rowFill(isActive: isActive), shape: shape))
         .onHover { isHovered = $0 }
         .familyContextMenu(actions)
         .help(item.alias + "\n" + item.command)
@@ -647,8 +647,8 @@ private struct QuickCommandCollectionRow: View {
             .frame(maxWidth: .infinity, minHeight: 38, alignment: .leading)
             .contentShape(Rectangle())
             .background(
-                isSelected ? chrome.sessionSelection(isActive: isActive)
-                    : (isHovered ? chrome.hoverFill : Color.clear)
+                RowHighlight(isSelected: isSelected, fill: isSelected ? chrome.sessionSelection(isActive: isActive)
+                             : (isHovered ? chrome.hoverFill : Color.clear))
             )
             .clipShape(RoundedRectangle(cornerRadius: Theme.Radius.control))
         }

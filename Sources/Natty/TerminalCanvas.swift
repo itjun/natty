@@ -59,32 +59,18 @@ struct SplitFocusBackdrop: View {
 }
 
 struct TerminalCanvas: View {
-    static let focusLightDuration: Double = 0.30
-    static let focusShadeDuration: Double = 0.24
-    /// 分屏里未选中标题的不透明度。文件栏沿用同一数值。
-    static let unfocusedHeaderOpacity: Double = 0.65
-    /// 分屏里未选中正文的不透明度。文件列表和预览正文沿用同一数值。
-    static let unfocusedBodyOpacity: Double = 0.80
-
     static func focusLightAnimation(animated: Bool) -> Animation? {
-        guard animated else { return nil }
-        return .timingCurve(0.22, 1, 0.36, 1, duration: focusLightDuration)
+        animated ? Theme.Motion.glide(Theme.Motion.focus) : nil
     }
 
     static func focusShadeAnimation(animated: Bool) -> Animation? {
-        guard animated else { return nil }
-        return .easeInOut(duration: focusShadeDuration)
+        animated ? Theme.Motion.glide(Theme.Motion.selection) : nil
     }
 
     /// 选中分屏保留主题原色。蒙层盖在内容上方，让显式 ANSI 色块也随失焦淡化。
     static func terminalSplitMask(layout: CGRect, frames: [UUID: CGRect], focusedID: UUID?,
-                                  isDark: Bool, isMaskEnhanced: Bool, animation: Animation?) -> some View {
-        let opacity: Double
-        if isDark {
-            opacity = isMaskEnhanced ? 0.24 : 0.16
-        } else {
-            opacity = isMaskEnhanced ? 0.10 : 0.05
-        }
+                                  isDark: Bool, isContrastProtected: Bool, animation: Animation?) -> some View {
+        let opacity = isContrastProtected ? 0.025 : (isDark ? 0.11 : 0.04)
         return SplitFocusBackdrop(
             isSplit: frames.count > 1,
             layout: layout,
@@ -208,7 +194,6 @@ struct TerminalCanvas: View {
                 isDragging: ratioDrag != nil || commandWidthDrag != nil,
                 isMotionReduced: isMotionReduced)
             let focusLightAnimation = Self.focusLightAnimation(animated: canAnimateFocusLight)
-            let focusShadeAnimation = Self.focusShadeAnimation(animated: canAnimateFocusLight)
             let theme = TerminalThemePreferences.selected(isDark: interfaceIsDark)
             let paneHeaderHeight = Self.headerHeight(for: layout)
             let fallbackContent = Self.contentFrame(layout, headerHeight: 0)
@@ -238,7 +223,6 @@ struct TerminalCanvas: View {
                         restoration: tab.restoration,
                         isPresented: visible && window.section == .terminals && !window.presentation.filesVisible,
                         isSelected: isSelected,
-                        isSplitPane: visible && isSplit,
                         canFocus: {
                             window.selectedTabID == tab.id && window.section == .terminals &&
                                 !window.presentation.filesVisible
@@ -300,17 +284,18 @@ struct TerminalCanvas: View {
                         let isDimmed = isSplit && focusedTabID != tab.id
                         paneChromeView(tab, frame: ShellLayout.contentFrame(frame, isFloating: isShellTransparent),
                                        headerHeight: tab.hasTerminal ? paneHeaderHeight : 0,
-                                       isDimmed: isDimmed, shadeAnimation: focusShadeAnimation)
+                                       isDimmed: isDimmed)
                     }
                 }
                 TerminalCanvas.terminalSplitMask(
                     layout: layout, frames: frames, focusedID: focusedTabID, isDark: theme.isDark,
-                    isMaskEnhanced: isTransparencyReduced || contrast == .increased, animation: focusLightAnimation)
+                    isContrastProtected: isTransparencyReduced || contrast == .increased, animation: focusLightAnimation)
                 ForEach(dividers) { divider in
                     dividerControl(divider, in: layout)
                 }
                 if let commandTab, commandWidth > 0 {
-                    commandSidebar(commandTab, width: commandWidth, in: bounds, isSplit: isSplit)
+                    commandSidebar(commandTab, width: commandWidth, in: bounds, isSplit: isSplit,
+                                   isExpanded: commandState != nil, isAnimated: animating)
                 }
             }
             .overlay {
@@ -385,14 +370,12 @@ struct TerminalCanvas: View {
         _ tab: TerminalTab,
         frame: CGRect,
         headerHeight: CGFloat,
-        isDimmed: Bool,
-        shadeAnimation: Animation?
+        isDimmed: Bool
     ) -> some View {
         let theme = TerminalThemePreferences.selected(isDark: interfaceIsDark)
         let paneChrome = themedPaneChrome(theme)
         if tab.hasTerminal && headerHeight > 0 {
             terminalHeader(tab, chrome: paneChrome, isDimmed: isDimmed)
-                .animation(shadeAnimation, value: isDimmed)
                 // SSH 可能在面板打开后才首次报告目录。
                 .onChange(of: tab.remoteDirectory != nil, initial: true) { _, _ in
                     model.expandCommandSidebarIfNeeded(for: tab)
@@ -406,17 +389,16 @@ struct TerminalCanvas: View {
                 .position(x: frame.midX, y: frame.minY + headerHeight / 2)
                 .zIndex(4)
         }
-        // 只让查找栏进出，终端仍一次性更新可用行数，避免动画期间反复重排。
+        // 查找栏与输入框同时就位，输入首字符时文字和光标已经可见。
         let isFinding = find.openSessionIDs.contains(tab.sessionID)
         ZStack {
             if isFinding, let findState = find.states[tab.sessionID] {
                 TerminalFindBar(state: findState, onFocus: { model.notePaneFocused(tab.id, in: window) })
                     .environment(\.windowChrome, paneChrome)
                     .environment(\.colorScheme, paneChrome.isDark ? .dark : .light)
-                    .transition(.asymmetric(insertion: .offset(y: -6).combined(with: .opacity), removal: .opacity))
+                    .transition(.identity)
             }
         }
-        .animation(isMotionReduced ? nil : Theme.Motion.glide(isFinding ? 0.19 : 0.105), value: isFinding)
         .frame(width: frame.width, height: Theme.PaneStyle.findBarHeight)
         .clipped()
         .allowsHitTesting(isFinding)
@@ -474,7 +456,6 @@ struct TerminalCanvas: View {
             }
             RemoteTitleStatus(tab: tab)
         }
-        .opacity(isDimmed ? TerminalCanvas.unfocusedHeaderOpacity : 1)
         .frame(maxHeight: .infinity)
         .overlay {
             TabDragHandle(
@@ -486,7 +467,7 @@ struct TerminalCanvas: View {
                 freezesWindow: true
             ).accessibilityHidden(true)
         }
-        .foregroundStyle(chrome.text)
+        .foregroundStyle(isDimmed ? chrome.secondary : chrome.text)
         .padding(.horizontal, Theme.Space.m)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
     }

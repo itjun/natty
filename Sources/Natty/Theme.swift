@@ -1,27 +1,48 @@
 import AppKit
 import SwiftUI
 
-/// 每组列表只匹配一个选中底色，文字、点击区域和拖动锚点始终留在原行。
-struct MovingSelection: View {
+/// 只有底色参与过渡。键盘巡览和拖放落点即时显示，行本身始终留在原位。
+struct RowHighlight: View {
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
-    let namespace: Namespace.ID
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.windowChrome) private var chrome
     let isSelected: Bool
     let fill: Color
     var shape = RoundedRectangle(cornerRadius: Theme.Radius.control)
-    var duration: TimeInterval = 0.22
+    var isKeyboardTarget = false
+
+    private var pointerFeedback: Bool {
+        guard !isMotionReduced, !isKeyboardTarget else { return false }
+        switch NSApp?.currentEvent?.type {
+        case .leftMouseDown, .leftMouseUp, .mouseMoved, .mouseEntered, .mouseExited: return true
+        default: return false
+        }
+    }
 
     var body: some View {
-        ZStack {
-            if isSelected && !isMotionReduced {
-                shape.fill(fill)
-                    .matchedGeometryEffect(id: "selection", in: namespace)
-                    .transition(.identity)
-            } else {
-                shape.fill(fill).transition(.identity)
+        let animate = pointerFeedback
+        let hoverDuration = fill == .clear ? Theme.Motion.rowExit : Theme.Motion.rowEnter
+        shape.fill(fill)
+            .animation(animate && !isSelected ? Theme.Motion.glide(hoverDuration) : nil, value: fill == .clear)
+            // 选中底色立即到位，仅让少量强调色退去，首帧即可读。
+            .overlay {
+                if isSelected && !isMotionReduced && !isKeyboardTarget {
+                    shape.fill(chrome.accent)
+                        .keyframeAnimator(initialValue: animate ? 0.06 : 0, repeating: false) { view, tint in
+                            view.opacity(tint)
+                        } keyframes: { _ in
+                            LinearKeyframe(0, duration: Theme.Motion.selection)
+                        }
+                }
             }
-        }
-        .animation(isMotionReduced ? nil : Theme.Motion.glide(duration), value: isSelected)
-        .allowsHitTesting(false)
+            .overlay {
+                if isKeyboardTarget || (isSelected && contrast == .increased) {
+                    shape.strokeBorder(isKeyboardTarget ? chrome.focus : chrome.secondary,
+                                       lineWidth: isKeyboardTarget ? 2 : 1)
+                }
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -86,10 +107,19 @@ enum Theme {
 
     /// 工作区动效只改变呈现，不延后选择或键盘焦点。
     enum Motion {
-        static let terminalDuration: TimeInterval = 0.135
+        static let hover = 0.100
+        static let press = 0.045
+        static let release = 0.120
+        static let rowEnter = 0.085
+        static let rowExit = 0.032
+        static let selection = 0.120
+        static let expand = 0.180
+        static let collapse = 0.145
+        static let sidebar = 0.200
+        static let focus = 0.235
 
         static func glide(_ duration: TimeInterval) -> Animation {
-            .timingCurve(0.22, 1, 0.36, 1, duration: duration)
+            .timingCurve(0.21, 0.78, 0.26, 1, duration: duration)
         }
     }
 

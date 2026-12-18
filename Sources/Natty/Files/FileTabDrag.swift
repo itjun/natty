@@ -362,7 +362,8 @@ struct FileTabButton: View {
         .padding(.horizontal, SidebarLayout.contentInset)
         .frame(maxWidth: .infinity)
         .frame(height: Self.rowHeight)
-        .background(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous).fill(fill))
+        .background(RowHighlight(isSelected: isSelected, fill: fill,
+                                 shape: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)))
         .accessibilityHidden(true)
         .zIndex(dragging ? 1 : 0)
         .overlay(FileTabHandle(

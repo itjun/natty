@@ -1564,7 +1564,6 @@ final class TerminalHostView: NSView {
     /// necessarily updated every other pane's representable.
     var canFocus: () -> Bool = { true }
     private var isFocusTarget = false
-    private var isSplitPane = false
     private var focusPending = false
     private var focusScheduled = false
     private var isDividerResizing = false
@@ -1605,42 +1604,11 @@ final class TerminalHostView: NSView {
         CATransaction.commit()
     }
 
-    func setSplitPane(_ split: Bool) {
-        guard isSplitPane != split else { return }
-        isSplitPane = split
-        // 分屏增删直接落位，不跟在布局变化后面再淡一次透明度。
-        applyTerminalEmphasis(animated: false)
-    }
-
     func setFocusTarget(_ selected: Bool, requestKeyboardFocus: Bool = true) {
         if !selected || !requestKeyboardFocus { focusPending = false }
         else if !isFocusTarget { focusPending = true }
         isFocusTarget = selected
-        applyTerminalEmphasis(animated: true)
         scheduleFocus()
-    }
-
-    private func applyTerminalEmphasis(animated: Bool) {
-        // 单屏始终保持完全清晰；多屏时非焦点伴随终端轻微退后，突出主终端。
-        let targetAlpha: CGFloat = (isSplitPane && !isFocusTarget) ? CGFloat(TerminalCanvas.unfocusedBodyOpacity) : 1
-        let isReduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        // 隐藏期间直接写透明度。否则切回单屏或从文件页回来时，会在显现动画上再叠一次 0.80 → 1.0。
-        let snaps = !animated || isHidden || window == nil || isReduced
-        for terminal in subviews.compactMap({ $0 as? SSHTerminalNSView }) {
-            if snaps {
-                terminal.layer?.removeAnimation(forKey: "opacity")
-                CATransaction.begin()
-                CATransaction.setDisableActions(true)
-                terminal.alphaValue = targetAlpha
-                CATransaction.commit()
-                continue
-            }
-            if abs(terminal.alphaValue - targetAlpha) < 0.005 { continue }
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.22
-                terminal.animator().alphaValue = targetAlpha
-            }
-        }
     }
 
     func requestFocus() {
@@ -1717,10 +1685,6 @@ final class TerminalHostView: NSView {
     /// AppKit terminal view. Hide the native subtree without detaching it or
     /// changing its last layout size, so the same terminal and process stay alive.
     func setPresented(_ presented: Bool) {
-        let isRevealing = presented && isHidden && window != nil
-        if !presented || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            layer?.removeAnimation(forKey: "terminalReveal")
-        }
         if !presented, let window, let responder = window.firstResponder as? NSView,
            responder === self || responder.isDescendant(of: self) {
             // 隐藏前先释放焦点，避免 AppKit 自动选中旧分屏中的下一个终端，
@@ -1730,16 +1694,6 @@ final class TerminalHostView: NSView {
         isHidden = !presented
         syncTerminalSurfaceVisibility()
         setAccessibilityHidden(!presented)
-        if isRevealing && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            // 动画作用于原生容器，不移动或缩放 Metal 画布，也不改变 PTY 尺寸。
-            wantsLayer = true
-            let animation = CABasicAnimation(keyPath: "opacity")
-            animation.fromValue = 0.47
-            animation.toValue = 1
-            animation.duration = Theme.Motion.terminalDuration
-            animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            layer?.add(animation, forKey: "terminalReveal")
-        }
         if !presented { focusPending = false }
         scheduleFocus()
     }
@@ -1751,7 +1705,6 @@ final class TerminalHostView: NSView {
         terminal.frame = bounds
         terminal.autoresizingMask = [.width, .height]
         addSubview(terminal)
-        applyTerminalEmphasis(animated: false)
         scheduleFocus()
     }
 
@@ -1777,7 +1730,6 @@ struct SSHTerminalView: NSViewRepresentable {
     var isPresented: Bool = true
     /// Selection is an ongoing focus intent, including views mounted after the open action.
     var isSelected: Bool = true
-    var isSplitPane: Bool = false
     var canFocus: () -> Bool = { true }
     /// Asked once when the process first starts. Its text goes to the pty, where it waits
     /// until the shell reads it, as if typed ahead.
@@ -1830,7 +1782,6 @@ struct SSHTerminalView: NSViewRepresentable {
         container.sessionID = sessionID
         container.canFocus = canFocus
         container.setPresented(isPresented)
-        container.setSplitPane(isSplitPane)
         container.setFocusTarget(isSelected && isPresented)
         guard let terminal = SSHTerminalRegistry.view(for: sessionID, make: { makeTerminal() }) else {
             return container
@@ -1844,14 +1795,12 @@ struct SSHTerminalView: NSViewRepresentable {
 
     func updateNSView(_ container: TerminalHostView, context: Context) {
         container.canFocus = canFocus
-        // 从隐藏恢复时，先在隐藏状态下把透明度落到目标值，再播放显现，避免 0.80 → 1.0 叠在淡入上。
+        // 重新显示前先确认焦点目标，保持原来的输入调度顺序。
         if isPresented && container.isHidden {
-            container.setSplitPane(isSplitPane)
             container.setFocusTarget(isSelected)
             container.setPresented(true)
         } else {
             container.setPresented(isPresented)
-            container.setSplitPane(isSplitPane)
             container.setFocusTarget(isSelected && isPresented)
         }
         guard let terminal = SSHTerminalRegistry.view(for: sessionID, make: { makeTerminal() }) else {
