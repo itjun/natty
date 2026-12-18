@@ -48,8 +48,8 @@ enum TerminalThemeTests {
         // 纯色模式保留候选主题的双区底板和原始终端样例。
         let defaultLight = TerminalThemePreferences.defaultTheme(isDark: false)
         let defaultDark = TerminalThemePreferences.defaultTheme(isDark: true)
-        expect(defaultLight.id == TerminalThemeCatalog.defaultLightID && defaultDark.id == TerminalThemeCatalog.defaultDarkID,
-               "default themes resolve to GitHub Light Default and Ghostty Default Style Dark")
+        expect(defaultLight.id == "ghostty:GitHub Light Default" && defaultDark.id == "ghostty:Catppuccin Mocha",
+               "default themes resolve to GitHub Light Default and Catppuccin Mocha")
         let preview = NSHostingView(rootView: TerminalThemePreview(colors: defaultLight.palette, gradientStyle: .solid))
         let previewWidth = SettingsLayout.themeMaximumWidth
         let previewSize = CGSize(width: previewWidth, height: previewWidth / SettingsLayout.themePreviewAspectRatio)
@@ -92,7 +92,7 @@ enum TerminalThemeTests {
             for (y, fill) in [(18, chrome.primarySelectionFill), (36, chrome.secondarySelectionFill)] {
                 let pixel = bitmap.colorAt(x: seam / 2, y: Int(CGFloat(y) * scale))!
                 expect(colorDistance(pixel, NSColor(fill).usingColorSpace(bitmap.colorSpace)!) < 0.006,
-                       "preview shows the candidate T1 steps: " + themeID)
+                       "preview shows the candidate A Pro steps: " + themeID)
             }
             // 选中块同时带 selection 底与 selectionText 字，避免与前景色混淆。
             var isSelectionVisible = false
@@ -342,7 +342,7 @@ enum TerminalThemeTests {
         defaults.removeObject(forKey: "appearance.gradientEnabled")
         expect(prefs.reset(), "restore themes after backdrop coverage")
         switchAppearance(true)
-        print("PASS terminal themes: 819 palettes, T1 selection levels, B2 opaque surfaces, extreme palettes, legacy preservation, shared appearance pair, live switching, retained buffers, failure and resets")
+        print("PASS terminal themes: 819 palettes, A Pro selection levels, B2 opaque surfaces, extreme palettes, legacy preservation, shared appearance pair, live switching, retained buffers, failure and resets")
     }
 
     private static func checkSoftGradients(_ catalog: TerminalThemeCatalog) {
@@ -436,7 +436,7 @@ enum TerminalThemeTests {
 
     private static func rgb(_ color: Color) -> Natty.RGBColor {
         let value = NSColor(color).usingColorSpace(.sRGB)!
-        FamilyAppearanceTests.expect(value.alphaComponent == 1, "B2 and T1 colors must be opaque")
+        FamilyAppearanceTests.expect(value.alphaComponent == 1, "B2 and A Pro colors must be opaque")
         return Natty.RGBColor(red: value.redComponent, green: value.greenComponent, blue: value.blueComponent)
     }
 
@@ -477,9 +477,9 @@ enum TerminalThemeTests {
             black.contrastRatio(with: surface) > white.contrastRatio(with: surface) ? black : white
         }
         let samples = [
-            "Adwaita": ["FFFFFF", "F4F6F8", "F8F9FA", "C6DAF2", "DDE8F5", "E8EFF8"],
-            "Catppuccin Mocha": ["1E1E2E", "28293B", "252637", "405075", "343E5A", "2E354D"],
-            "TokyoNight": ["1A1B26", "232634", "212330", "3C4A6E", "313953", "2A3146"]
+            "Adwaita": ["FFFFFF", "F4F6F8", "F8F9FA", "DDE7F3", "CADCF3", "E8EFF8"],
+            "Catppuccin Mocha": ["1E1E2E", "28293B", "252637", "323A54", "3E4D71", "2D334A"],
+            "TokyoNight": ["1A1B26", "232634", "212330", "2E364D", "3B486A", "292F43"]
         ]
         for (name, expected) in samples {
             let pane = catalog.theme(id: "ghostty:" + name)!.palette.paneChrome
@@ -488,9 +488,9 @@ enum TerminalThemeTests {
                 let rgb = TerminalThemeTests.rgb(color)
                 return [rgb.red, rgb.green, rgb.blue].map { String(format: "%02X", Int(($0 * 255).rounded())) }.joined()
             }
-            expect(actual == expected, "B2/T1 reference colors: \(name), \(actual)")
+            expect(actual == expected, "B2/A Pro reference colors: \(name), \(actual)")
             expect(pane.primarySelectionText != .black && pane.primarySelectionText != .white
-                && pane.secondarySelectionIcon != pane.secondarySelectionText, "T1 uses accent ink: " + name)
+                && pane.secondarySelectionIcon != pane.secondarySelectionText, "A Pro uses accent ink: " + name)
         }
         for isDark in [false, true] {
             let themes = catalog.filtered(search: "", isDark: isDark)
@@ -525,19 +525,19 @@ enum TerminalThemeTests {
                     expect(ratio >= minimum, "\(theme.name) \(key) \(ratio) < \(minimum)")
                     minima[key] = min(minima[key] ?? 21, ratio)
                 }
-                check("primary", primary.contrastRatio(with: side), isDark ? 1.42 : 1.24)
-                check("secondary", secondary.contrastRatio(with: side), isDark ? 1.18 : 1.10)
+                check("primary", primary.contrastRatio(with: side), isDark ? 1.20 : 1.13)
+                check("secondary", secondary.contrastRatio(with: side), isDark ? 1.45 : 1.22)
                 check("tertiary", tertiary.contrastRatio(with: right), isDark ? 1.12 : 1.07)
-                check("gap", primary.contrastRatio(with: secondary), 1.12)
-                expect(primary.contrastRatio(with: side) > secondary.contrastRatio(with: side)
-                    && secondary.contrastRatio(with: side) > tertiary.contrastRatio(with: right)
+                check("gap", primary.contrastRatio(with: secondary), 1.08)
+                expect(secondary.contrastRatio(with: side) > primary.contrastRatio(with: side)
+                    && primary.contrastRatio(with: side) > tertiary.contrastRatio(with: right)
                     && tertiary.contrastRatio(with: right) > inactive.contrastRatio(with: right)
                     && secondary.contrastRatio(with: side) > TerminalThemeTests.rgb(pane.hoverFill).contrastRatio(with: side),
-                    "T1 remains ordered and stronger than hover: " + theme.name)
+                    "A Pro remains ordered and stronger than hover: " + theme.name)
                 let faded = right.mixed(with: tertiary, amount: 0.68)
                 expect(abs(inactive.red - faded.red) < 0.00001 && abs(inactive.green - faded.green) < 0.00001
                     && abs(inactive.blue - faded.blue) < 0.00001, "inactive auxiliary preserves its hue: " + theme.name)
-                expect(pane.hoverFill == sideBase.mixed(with: target(side), amount: isDark ? 0.055 : 0.04).color
+                expect(pane.hoverFill == sideBase.mixed(with: seed, amount: isDark ? 0.10 : 0.065).color
                     && pane.trackFill == base.mixed(with: target(base), amount: isDark ? 0.08 : 0.05).color,
                     "hover and track follow the correct base: " + theme.name)
                 for surface in [pane.background, pane.sidebarBackground, pane.auxiliarySidebarBackground, pane.hoverFill] {
@@ -560,12 +560,12 @@ enum TerminalThemeTests {
                     let fills = [pane.categorySelection(isActive: isActive), pane.sessionSelection(isActive: isActive),
                                  pane.auxiliarySelection(isActive: isActive)]
                     expect(fills == (isActive ? [pane.primarySelectionFill, pane.secondarySelectionFill, pane.tertiarySelectionFill]
-                        : [pane.secondarySelectionFill, pane.tertiarySelectionFill, pane.inactiveSelectionFill]),
+                        : [pane.tertiarySelectionFill, pane.primarySelectionFill, pane.inactiveSelectionFill]),
                         "inactive levels step down together: " + theme.name)
-                    expect(rows[0].text == (isActive ? pane.primarySelectionIcon : pane.secondarySelectionIcon)
+                    expect(rows[0].text == (isActive ? pane.primarySelectionIcon : pane.tertiarySelectionIcon)
                         && rows[0].accent == rows[0].text
-                        && rows[1].accent == (isActive ? pane.secondarySelectionIcon : pane.tertiarySelectionIcon)
-                        && rows[1].text == (isActive ? pane.secondarySelectionText : pane.tertiarySelectionText),
+                        && rows[1].accent == (isActive ? pane.secondarySelectionIcon : pane.primarySelectionIcon)
+                        && rows[1].text == (isActive ? pane.secondarySelectionText : pane.primarySelectionText),
                         "category and session icons retain accent ink: " + theme.name)
                     for (row, fill) in zip(rows, fills) {
                         let surface = TerminalThemeTests.rgb(fill)
@@ -577,7 +577,7 @@ enum TerminalThemeTests {
                     }
                 }
             }
-            print("B2/T1 dark=\(isDark) count=\(themes.count) minimum ratios \(minima)")
+            print("B2/A Pro dark=\(isDark) count=\(themes.count) minimum ratios \(minima)")
         }
     }
 

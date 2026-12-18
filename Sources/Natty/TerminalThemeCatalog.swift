@@ -74,7 +74,7 @@ struct TerminalThemeColors: Equatable {
         let sideBase = base.mixed(with: seed.mixed(with: target, amount: 0.35), amount: isDark ? 0.065 : 0.045)
         let rightSideBase = base.mixed(with: seed.mixed(with: target, amount: 0.45), amount: isDark ? 0.045 : 0.03)
         let sideTarget = bestText(on: sideBase)
-        let hover = sideBase.mixed(with: sideTarget, amount: isDark ? 0.055 : 0.04)
+        let hover = sideBase.mixed(with: seed, amount: isDark ? 0.10 : 0.065)
         let track = base.mixed(with: target, amount: isDark ? 0.08 : 0.05)
 
         let hsv = seed.hsv
@@ -88,7 +88,7 @@ struct TerminalThemeColors: Equatable {
                 against: sideBase, toward: sideTarget, minimum: 5.2)
             : sideTarget
 
-        // T1 从最轻的一档往上算。只在层次不足时微调，避免淡色突然变成重色块。
+        // 由命令、导航到会话逐级增强。各主题按实际底色校正，保留 ANSI 原色。
         func tint(on surface: RGBColor, amount: Double, minimum: Double) -> RGBColor {
             let tint = surface.mixed(with: cleanHue, amount: amount)
             if tint.contrastRatio(with: surface) >= minimum { return tint }
@@ -101,11 +101,12 @@ struct TerminalThemeColors: Equatable {
             }
             return tint.mixed(with: sideTarget, amount: high)
         }
-        let tertiary = tint(on: rightSideBase, amount: isDark ? 0.11 : 0.075, minimum: isDark ? 1.12 : 1.07)
-        let secondary = tint(on: sideBase, amount: isDark ? 0.16 : 0.11,
-                             minimum: max(isDark ? 1.18 : 1.10, hover.contrastRatio(with: sideBase) * 1.01))
-        let primary = tint(on: sideBase, amount: isDark ? 0.30 : 0.22,
-                           minimum: max(isDark ? 1.42 : 1.24, secondary.contrastRatio(with: sideBase) * 1.12))
+        let tertiary = tint(on: rightSideBase, amount: isDark ? 0.095 : 0.075, minimum: isDark ? 1.12 : 1.07)
+        let primary = tint(on: sideBase, amount: isDark ? 0.13 : 0.10,
+                           minimum: max(isDark ? 1.20 : 1.13, tertiary.contrastRatio(with: rightSideBase) * 1.04,
+                                        hover.contrastRatio(with: sideBase) * 1.04))
+        let secondary = tint(on: sideBase, amount: isDark ? 0.28 : 0.20,
+                             minimum: max(isDark ? 1.45 : 1.22, primary.contrastRatio(with: sideBase) * 1.08))
         let inactive = rightSideBase.mixed(with: tertiary, amount: 0.68)
 
         func ink(_ color: RGBColor, on fill: RGBColor, minimum: Double = 4.5) -> RGBColor {
@@ -185,7 +186,7 @@ struct TerminalThemeDescriptor: Identifiable, Equatable {
 
 struct TerminalThemeCatalog {
     static let defaultLightName = "GitHub Light Default"
-    static let defaultDarkName = "Ghostty Default Style Dark"
+    static let defaultDarkName = "Catppuccin Mocha"
     static let defaultLightID = "ghostty:" + defaultLightName
     static let defaultDarkID = "ghostty:" + defaultDarkName
 
@@ -202,11 +203,11 @@ struct TerminalThemeCatalog {
                 id: defaultDarkID,
                 name: defaultDarkName,
                 palette: TerminalThemeColors(
-                    background: "282C34", foreground: "FFFFFF",
-                    cursor: "FFFFFF", cursorText: "353A44",
-                    selection: "FFFFFF", selectionText: "282C34",
-                    ansi: ["1D1F21", "CC6566", "B6BD68", "F0C674", "82A2BE", "B294BB", "8ABEB7", "C4C8C6",
-                           "666666", "D54E53", "B9CA4B", "E7C547", "7AA6DA", "C397D8", "70C0B1", "EAEAEA"]
+                    background: "1E1E2E", foreground: "CDD6F4",
+                    cursor: "F5E0DC", cursorText: "1E1E2E",
+                    selection: "F5E0DC", selectionText: "1E1E2E",
+                    ansi: ["45475A", "F38BA8", "A6E3A1", "F9E2AF", "89B4FA", "F5C2E7", "94E2D5", "BAC2DE",
+                           "585B70", "F7AEC2", "C2ECBF", "FCD682", "AECCFC", "F398DA", "B1EAE1", "A6ADC8"]
                 )
             )
         }

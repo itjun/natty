@@ -331,11 +331,11 @@ struct WindowChrome: Equatable {
     var hoverFill: Color { elevated }
 
     func categorySelection(isActive: Bool) -> Color {
-        isActive ? primarySelectionFill : secondarySelectionFill
+        isActive ? primarySelectionFill : (isThemeTinted ? tertiarySelectionFill : secondarySelectionFill)
     }
 
     func sessionSelection(isActive: Bool) -> Color {
-        isActive ? secondarySelectionFill : tertiarySelectionFill
+        isActive ? secondarySelectionFill : (isThemeTinted ? primarySelectionFill : tertiarySelectionFill)
     }
 
     func auxiliarySelection(isActive: Bool) -> Color {
@@ -344,12 +344,18 @@ struct WindowChrome: Equatable {
 
     func categoryRowChrome(isSelected: Bool, isActive: Bool) -> WindowChrome {
         guard isSelected else { return self }
+        if isThemeTinted && !isActive {
+            return selectedRow(text: tertiarySelectionIcon, secondary: tertiarySelectionSecondary)
+        }
         return isActive ? selectedRow(text: primarySelectionText, secondary: primarySelectionSecondary)
             : selectedRow(text: secondarySelectionIcon, secondary: secondarySelectionSecondary)
     }
 
     func sessionRowChrome(isSelected: Bool, isActive: Bool) -> WindowChrome {
         guard isSelected else { return self }
+        if isThemeTinted && !isActive {
+            return selectedRow(text: primarySelectionText, secondary: primarySelectionSecondary)
+        }
         return isActive ? selectedRow(text: secondarySelectionText, secondary: secondarySelectionSecondary, accent: secondarySelectionIcon)
             : selectedRow(text: tertiarySelectionText, secondary: tertiarySelectionSecondary, accent: tertiarySelectionIcon)
     }
