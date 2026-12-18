@@ -22,11 +22,14 @@ final class TerminalSessionConnection: @unchecked Sendable {
     private var isForcedTermination = false
     private var ready: ((Bool) -> Void)?
     private var terminated: (() -> Void)?
+    var onLoginTail: ((Data) -> Void)?
+    var onRemotePTY: (() -> Void)?
     var onOutput: ((Data) -> Void)?
     var onSnapshot: ((Data) -> Void)?
     var onStatus: ((pid_t, pid_t, Bool) -> Void)?
     var onCommand: ((Bool, String?) -> Void)?
     var onExit: ((Int32?) -> Void)?
+    var onInterruption: ((Int32?) -> Void)?
 
     /// 只向已认证 socket 对端的原进程发信号，避免超时后 PID 被其他进程复用。
     private struct HelperIdentity {
@@ -73,16 +76,17 @@ final class TerminalSessionConnection: @unchecked Sendable {
         return folder
     }
 
-    /// socket 之外检查持有锁的后台进程，避免崩溃留下的文件被误认为活会话。
+    /// helper 在创建 socket 之前就持锁。无法确认锁已释放时只允许接回。
     static func hasSession(_ sessionID: String) -> Bool {
         guard let folder = TerminalSessionConnection.folder(for: sessionID) else { return false }
-        var info = stat()
-        guard lstat(folder + "/s", &info) == 0, info.st_mode & S_IFMT == S_IFSOCK, info.st_uid == getuid() else { return false }
-        let lock = open(folder + "/lock", O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
-        guard lock >= 0 else { return false }
+        let lock = open(folder + "/lock", O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
+        guard lock >= 0 else { return errno != ENOENT }
         defer { close(lock) }
-        if flock(lock, LOCK_EX | LOCK_NB) == 0 { flock(lock, LOCK_UN); return false }
-        return errno == EWOULDBLOCK
+        var info = stat()
+        guard fstat(lock, &info) == 0, info.st_mode & S_IFMT == S_IFREG, info.st_uid == getuid() else { return true }
+        guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { return true }
+        flock(lock, LOCK_UN)
+        return false
     }
 
     private static func connectSocket(_ path: String) -> Int32? {
@@ -104,16 +108,20 @@ final class TerminalSessionConnection: @unchecked Sendable {
         return fd
     }
 
+    private(set) var didAttach = false
+
     func start(sessionID: String, executable: String, args: [String], environment: [String],
                directory: String?, columns: UInt16, rows: UInt16, initialOutput: Data = Data(),
-               scrollbackBytes: Int = 128_000_000, completion: @escaping (Bool) -> Void) {
+               scrollbackBytes: Int = 128_000_000, attachOnly: Bool = false, completion: @escaping (Bool) -> Void) {
         queue.async { [self] in
             guard !isClosed, let folder = TerminalSessionConnection.prepareFolder(for: sessionID) else { completion(false); return }
             sessionFolder = folder
             ready = completion
             var socketFD = TerminalSessionConnection.connectSocket(folder + "/s")
+            didAttach = socketFD != nil
             if socketFD == nil {
-                guard TerminalSessionConnection.isAvailable else { fail(); return }
+                // 已有托管进程持锁时只接回，绝不对同一会话创建替代进程。
+                guard !attachOnly, !Self.hasSession(sessionID), TerminalSessionConnection.isAvailable else { fail(); return }
                 let historyPath = folder + "/initial-output"
                 guard FileManager.default.createFile(atPath: historyPath, contents: initialOutput,
                     attributes: [.posixPermissions: 0o600]) else { fail(); return }
@@ -137,6 +145,8 @@ final class TerminalSessionConnection: @unchecked Sendable {
             }
             guard let socketFD else { fail(); return }
             observe(socketFD)
+            // 旧版 helper 会跳过不认识的空帧，继续按原协议接回。
+            if executable == "/usr/bin/ssh" { enqueue(86) }
             enqueue(65, payload: TerminalSessionConnection.size(columns: columns, rows: rows, width: 0, height: 0))
             queue.asyncAfter(deadline: .now() + 5) { [weak self] in
                 guard let self, !self.isReady, !self.isClosed else { return }
@@ -267,12 +277,17 @@ final class TerminalSessionConnection: @unchecked Sendable {
                 let fields = stride(from: 0, to: 12, by: 4).map { offset in
                     value[offset..<offset + 4].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
                 }
-                onStatus?(pid_t(bitPattern: fields[0]), pid_t(bitPattern: fields[1]), fields[2] != 0)
+                onStatus?(pid_t(bitPattern: fields[0]), pid_t(bitPattern: fields[1]), fields[2] & 1 != 0)
+                if fields[2] & 2 != 0 {
+                    onRemotePTY?()
+                    onRemotePTY = nil
+                }
             case 77:
                 guard let first = value.first else { fail(); return }
                 let command = String(decoding: value.dropFirst(), as: UTF8.self)
                 onCommand?(first != 0, command.isEmpty ? nil : command)
             case 72:
+                if !value.isEmpty { onLoginTail?(value) }
                 isReady = true
                 let callback = ready; ready = nil
                 callback?(true)
@@ -291,8 +306,14 @@ final class TerminalSessionConnection: @unchecked Sendable {
         let isClosing = isTerminating
         closeConnection()
         if isClosing { return }
-        if let code = pendingExitCode { onExit?(code < 0 ? nil : code) }
-        else if let callback { callback(false) } else { onExit?(nil) }
+        if let code = pendingExitCode {
+            if (-256 ... -2).contains(code) { onInterruption?(-code - 1) }
+            onExit?(code < 0 ? nil : code)
+        } else if let callback {
+            callback(false)
+        } else {
+            onInterruption?(nil)
+        }
     }
 
     private func closeConnection() {
@@ -320,8 +341,14 @@ final class TerminalSessionConnection: @unchecked Sendable {
 
     func disconnect() { queue.async { [self] in closeConnection() } }
 
-    func terminate(completion: @escaping () -> Void = {}) {
+    func terminate(preservingAttached: Bool = false, completion: @escaping () -> Void = {}) {
         queue.async { [self] in
+            // 握手尚未返回时，界面还不知道连接到了旧 helper。以 socket 队列的结果为准。
+            if preservingAttached && didAttach {
+                closeConnection()
+                completion()
+                return
+            }
             guard !isClosed, fd >= 0 else { completion(); return }
             isTerminating = true; terminated = completion
             enqueue(75)

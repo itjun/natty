@@ -32,6 +32,23 @@ static Buffer output = {0}, input = {0}, keyboard = {0};
 static size_t sent = 0, keyboard_sent = 0;
 static bool is_attached = false, is_exited = false, is_exit_sent = false;
 static int exit_code = -1;
+// 只记录本次 SSH 在客户端接入前的输出尾部，不含 initial-output，也不写入存档。
+static uint8_t login_tail[2048];
+static size_t login_count = 0;
+static bool is_ssh = false, is_extended_status = false, is_shell_ready = false;
+static void remember_login(const uint8_t *bytes, size_t count) {
+    if (count >= sizeof(login_tail)) {
+        bytes += count - sizeof(login_tail);
+        count = sizeof(login_tail);
+    }
+    size_t keep = sizeof(login_tail) - count;
+    if (login_count > keep) {
+        memmove(login_tail, login_tail + login_count - keep, keep);
+        login_count = keep;
+    }
+    memcpy(login_tail + login_count, bytes, count);
+    login_count += count;
+}
 static GhosttyTerminal terminal = NULL;
 static char command[2048] = "", pending_title[2048] = "";
 static bool is_running = false, is_at_input = false;
@@ -64,6 +81,7 @@ static void compact(Buffer *buffer, size_t *offset) {
 }
 static void disconnect_client(void) {
     if (client >= 0) close(client);
+    is_extended_status = false;
     client = -1; is_attached = false; output.count = input.count = sent = 0;
     is_exit_sent = false;
 }
@@ -211,6 +229,16 @@ static void status_values(uint32_t values[3]) {
 }
 static bool send_status(void) {
     uint32_t values[3]; status_values(values);
+    // -tt 会在远端 PTY 可用时把本地终端切入原始模式。只给支持扩展的客户端报告。
+    if (is_extended_status && is_ssh && !is_exited && master >= 0) {
+        struct termios attributes;
+        if (tcgetattr(master, &attributes) == 0 && !(attributes.c_lflag & (ECHO | ICANON | ISIG))) {
+            is_shell_ready = true;
+            memset(login_tail, 0, login_count);
+            login_count = 0;
+            values[2] = htonl(2);
+        }
+    }
     return frame('S', values, sizeof(values));
 }
 // 单独的只读状态连接不占用显示连接，侧栏轮询不会和窗口接回互相抢占。
@@ -303,10 +331,12 @@ static bool receive_frames(void) {
         if (input.count - consumed < count + 5) break;
         char type = (char)input.bytes[consumed]; uint8_t *value = input.bytes + consumed + 5;
         if (type == 'K') return false;
+        if (type == 'V' && count == 0) is_extended_status = true;
         if (type == 'A' && !is_attached) {
             resize_terminal(value, count);
             is_attached = true;
-            if (!send_status() || !send_snapshot() || !send_command() || !frame('H', NULL, 0)) {
+            if (!send_status() || !send_snapshot() || !send_command() ||
+                !frame('H', login_tail, is_extended_status && !is_shell_ready ? login_count : 0)) {
                 disconnect_client(); return true;
             }
         } else if (type == 'I' && is_attached && !is_exited) enqueue_keyboard(value, count);
@@ -369,6 +399,7 @@ int main(int argc, char **argv) {
     }
     ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_WRITE_PTY, (const void *)reply_to_pty);
     ghostty_terminal_set(terminal, GHOSTTY_TERMINAL_OPT_COLOR_SCHEME, (const void *)query_color_scheme);
+    is_ssh = !strcmp(argv[5], "/usr/bin/ssh");
     child = forkpty(&master, NULL, NULL, &size);
     if (child == 0) {
         close(listener); close(inspector); close(lock_fd); signal(SIGHUP, SIG_DFL); signal(SIGPIPE, SIG_DFL);
@@ -398,6 +429,7 @@ int main(int argc, char **argv) {
         if (master >= 0 && (fds[1].revents & (POLLIN | POLLHUP))) {
             uint8_t bytes[65536]; ssize_t n = read(master, bytes, sizeof(bytes));
             if (n > 0) {
+                if (is_ssh && !is_shell_ready && !is_attached) remember_login(bytes, (size_t)n);
                 track_command(bytes, (size_t)n);
                 ghostty_terminal_vt_write(terminal, bytes, (size_t)n);
                 if (is_attached && !frame('O', bytes, (size_t)n)) disconnect_client();
@@ -420,7 +452,10 @@ int main(int argc, char **argv) {
         if (!is_exited) {
             int status = 0;
             if (waitpid(child, &status, WNOHANG) == child) {
-                is_exited = true; exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+                is_exited = true;
+                // X 帧仍为 4 字节。旧版将负值视为未知退出，新版可还原信号，-1 仍表示未知。
+                exit_code = WIFEXITED(status) ? WEXITSTATUS(status) :
+                    (WIFSIGNALED(status) ? -1 - WTERMSIG(status) : -1);
             }
         }
         if (is_attached && is_exited && master < 0 && !is_exit_sent) {

@@ -159,6 +159,18 @@ import GhosttyTerminal
         seed.detach()
         try await Task.sleep(for: .milliseconds(100))
 
+        if action == .resize {
+            // 先取消一个尚未完成握手的客户端。下面的正常接回仍要拿到同一个 PID。
+            let pending = TerminalSessionConnection()
+            pending.start(sessionID: id, executable: "/bin/false", args: [], environment: [],
+                          directory: folder, columns: 160, rows: 24, attachOnly: true) { _ in }
+            await withCheckedContinuation { continuation in
+                pending.terminate(preservingAttached: true) { continuation.resume() }
+            }
+            precondition(TerminalSessionConnection.hasSession(id) && kill(pid, 0) == 0,
+                         "取消接回不能向原后台发送终止请求")
+        }
+
         // 模拟重启：原生视图先以临时窄宽度挂载，随后窗口布局完成。
         let host = TerminalProcessHost(sessionID: id)
         let view = SSHTerminalNSView(frame: NSRect(x: 0, y: 0, width: 400, height: 400))
