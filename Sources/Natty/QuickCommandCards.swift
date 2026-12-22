@@ -94,42 +94,122 @@ struct QuickCommandCodePalette {
     }
 }
 
-/// 命令列表同目录合并组头：同一路径只标一次，避免每行重复刷屏。
+/// 命令列表同目录合并组头：同一路径只标一次，避免每行重复刷屏；支持点击折叠、悬停定向新建与多选整组勾选。
+enum QuickCommandGroupSelectionState {
+    case hidden
+    case none
+    case partial
+    case all
+}
+
 struct QuickCommandDirectorySectionHeader: View {
     let kind: QuickCommandDirectoryGroupKind
     let isLocalCollection: Bool
     let count: Int
+    var isCollapsed: Bool = false
+    var selectionState: QuickCommandGroupSelectionState = .hidden
+    var onToggle: (() -> Void)? = nil
+    var onToggleSelection: (() -> Void)? = nil
+    var onAdd: (() -> Void)? = nil
     @Environment(\.workspaceGradientStyle) private var gradientStyle
     @Environment(\.windowChrome) private var chrome
+    @State private var isHovered = false
 
     var body: some View {
         HStack(spacing: 6) {
+            if selectionState != .hidden, let onToggleSelection {
+                Button(action: onToggleSelection) {
+                    Image(systemName: selectionSymbol)
+                        .font(.system(size: 15))
+                        .foregroundStyle(selectionState == .none ? chrome.secondary : chrome.accent)
+                        .frame(width: 20, height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(FamilyPlainButtonStyle())
+                .help(selectionState == .all ? String(localized: "Deselect Group") : String(localized: "Select Group"))
+            }
+            if let onToggle {
+                Button(action: onToggle) {
+                    headerLabel
+                }
+                .buttonStyle(FamilyPlainButtonStyle())
+            } else {
+                headerLabel
+            }
+            if selectionState == .hidden, let onAdd {
+                Button(action: onAdd) {
+                    Image(systemName: "plus")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(chrome.secondary)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(FlatActionStyle(chrome: chrome))
+                .opacity(isHovered ? 1 : 0)
+                .allowsHitTesting(isHovered)
+                .help(String(format: String(localized: "New command in %@"), titleText))
+                .accessibilityLabel(Text(String(format: String(localized: "New command in %@"), titleText)))
+            }
+            Text(verbatim: String(count))
+                .font(Theme.Font.rowMeta)
+                .monospacedDigit()
+                .foregroundStyle(chrome.secondary)
+                .frame(minWidth: 16, alignment: .trailing)
+        }
+        .padding(.horizontal, Theme.Space.m)
+        .frame(minHeight: 34)
+        .background(RowHighlight(isSelected: false, fill: (onToggle != nil && isHovered) ? chrome.hoverFill : .clear))
+        .onHover { isHovered = $0 }
+    }
+
+    private var selectionSymbol: String {
+        switch selectionState {
+        case .all: return "checkmark.square.fill"
+        case .partial: return "minus.square.fill"
+        case .none, .hidden: return "square"
+        }
+    }
+
+    private var headerLabel: some View {
+        HStack(spacing: 6) {
+            if onToggle != nil {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(chrome.tertiary)
+                    .rotationEffect(.degrees(isCollapsed ? -90 : 0))
+                    .opacity(isHovered || isCollapsed ? 1 : 0.7)
+                    .frame(width: 12)
+                    .accessibilityHidden(true)
+            }
             Image(systemName: symbolName)
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 12.5, weight: .medium))
                 .foregroundStyle(chrome.secondary)
                 .accessibilityHidden(true)
             Text(verbatim: titleText)
-                .font(isDirectoryPath ? .system(size: 11.5, weight: .medium, design: .monospaced) : .system(size: 11.5, weight: .medium))
-                .foregroundStyle(chrome.secondary)
+                .font(titleFont)
+                .foregroundStyle(isDirectoryPath ? chrome.text : chrome.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .help(helpText)
             if showsSubfoldersBadge {
                 Text("Includes Subfolders")
-                    .font(.system(size: 10.5, weight: .medium))
+                    .font(Theme.Font.rowMeta)
                     .foregroundStyle(chrome.secondary)
-                    .padding(.horizontal, 5)
+                    .padding(.horizontal, 6)
                     .padding(.vertical, 1)
                     .background(chrome.gradientControlFill(for: gradientStyle) ?? chrome.background.opacity(0.65), in: RoundedRectangle(cornerRadius: 4))
             }
             Spacer(minLength: 0)
-            Text(verbatim: String(count))
-                .font(.system(size: 11))
-                .monospacedDigit()
-                .foregroundStyle(chrome.secondary)
         }
-        .padding(.horizontal, Theme.Space.m)
-        .frame(minHeight: 40)
+        .contentShape(Rectangle())
+    }
+
+    private var titleFont: Font {
+        switch kind {
+        case .directory: return .system(size: 13, weight: .medium, design: .monospaced)
+        case .disabled: return .system(size: 13, weight: .semibold)
+        case .hostWide, .common: return .system(size: 13, weight: .medium)
+        }
     }
 
     private var isDirectoryPath: Bool {
@@ -146,7 +226,8 @@ struct QuickCommandDirectorySectionHeader: View {
         switch kind {
         case .directory: return "folder"
         case .hostWide(let isLocal): return isLocal ? "desktopcomputer" : "terminal"
-        case .common: return "books.vertical"
+        case .common: return "globe"
+        case .disabled: return "eye.slash"
         }
     }
 
@@ -157,7 +238,9 @@ struct QuickCommandDirectorySectionHeader: View {
         case .hostWide(let isLocal):
             return isLocal ? String(localized: "All Folders on This Mac") : String(localized: "All Folders on Host")
         case .common:
-            return String(localized: "Command Library")
+            return String(localized: "General")
+        case .disabled:
+            return String(localized: "Disabled")
         }
     }
 
@@ -178,29 +261,36 @@ struct QuickCommandCodeBlock: View {
         let gradientFill = chrome.gradientControlFill(for: gradientStyle)
         let palette = QuickCommandCodePalette(chrome: chrome, gradientFill: gradientFill)
         let shape = RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
-        let minimumHeight: CGFloat = 56
-        HStack(alignment: .top, spacing: Theme.Space.s) {
-            Text(QuickCommandCodePalette.attributedCommand(command, palette: palette))
-                .lineSpacing(3)
+        HStack(alignment: .top, spacing: Theme.Space.m) {
+            Text(QuickCommandCodePalette.attributedCommand(command, palette: palette, fontSize: 14))
+                .lineSpacing(4)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("quickCommands.library.code")
                 .padding(.vertical, Theme.Space.m)
-                .frame(maxWidth: .infinity, minHeight: minimumHeight, alignment: .leading)
+                .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
 
-            SidebarIconButton(
-                symbol: isCopied ? "checkmark" : "doc.on.doc",
-                help: isCopied ? String(localized: "Copied") : String(localized: "Copy Command Text"),
-                accessibilityLabel: isCopied ? "Copied" : "Copy Command Text",
-                hoverFill: chrome.hairline, tint: chrome.accent
-            ) {
+            Button {
                 CommandClipboard.copy(command)
                 isCopied = true
+            } label: {
+                HStack(spacing: Theme.Space.xs) {
+                    Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
+                        .font(Theme.Toolbar.iconFont)
+                    Text(isCopied ? "Copied" : "Copy")
+                        .font(.system(size: Theme.Toolbar.textSize, weight: .medium))
+                }
+                .foregroundStyle(isCopied ? chrome.accent : chrome.secondary)
+                .frame(height: Theme.Control.compactHeight)
             }
+            .buttonStyle(FlatActionStyle(chrome: chrome, inset: Theme.Space.s))
+            .padding(.top, Theme.Space.s)
+            .help(isCopied ? String(localized: "Copied") : String(localized: "Copy Command Text"))
+            .accessibilityLabel(Text(isCopied ? "Copied" : "Copy Command Text"))
             .accessibilityIdentifier("quickCommands.library.copy")
-            .frame(height: minimumHeight)
         }
-        .padding(.horizontal, Theme.Space.m)
+        .padding(.leading, Theme.Space.l)
+        .padding(.trailing, Theme.Space.s)
         .background(palette.background, in: shape)
         .task(id: isCopied) {
             guard isCopied else { return }
@@ -210,7 +300,7 @@ struct QuickCommandCodeBlock: View {
     }
 }
 
-/// 仅当命令包含 `--flag` 长选项时展示参数核对网格；简单短命令不展示。
+/// 仅当命令包含 `--flag` 长选项时展示参数核对表；两列展示，避免小卡片截断长值。
 struct QuickCommandParametersGrid: View {
     let parameters: [QuickCommandFlagParameter]
     @Environment(\.windowChrome) private var chrome
@@ -221,71 +311,30 @@ struct QuickCommandParametersGrid: View {
         let palette = QuickCommandCodePalette(chrome: chrome, gradientFill: gradientFill)
         return VStack(alignment: .leading, spacing: Theme.Space.s) {
             Text("Parameters")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(chrome.secondary)
-            ParameterCardLayout {
+                .font(Theme.Font.sectionTitle)
+                .foregroundStyle(chrome.text)
+            VStack(alignment: .leading, spacing: 0) {
                 ForEach(parameters) { parameter in
-                    VStack(alignment: .leading, spacing: 3) {
+                    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.l) {
                         Text(verbatim: parameter.flag)
-                            .font(.system(size: 11, weight: .medium, design: .monospaced))
+                            .font(.system(size: 13.5, design: .monospaced))
                             .foregroundStyle(palette.flag)
+                            .frame(width: 140, alignment: .leading)
                             .fixedSize(horizontal: false, vertical: true)
                         Text(verbatim: parameter.isFlagOnly ? String(localized: "Enabled") : parameter.value)
                             .font(parameter.isFlagOnly
-                                  ? .system(size: 12, weight: .medium)
-                                  : .system(size: 12, weight: .medium, design: .monospaced))
+                                  ? Theme.Font.body
+                                  : .system(size: 13.5, design: .monospaced))
                             .foregroundStyle(parameter.isFlagOnly ? chrome.secondary : chrome.text)
                             .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.horizontal, Theme.Space.m)
-                    .padding(.vertical, 20)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                    .background(gradientFill ?? chrome.elevated, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+                    .padding(.vertical, Theme.Space.s)
+                    Divider().overlay(chrome.hairline)
                 }
             }
         }
-    }
-}
-
-/// 短参数保持紧凑，长参数按内容取宽；空间不足时整张卡换行。
-private struct ParameterCardLayout: Layout {
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let cards = frames(width: proposal.width ?? .infinity, subviews: subviews)
-        return CGSize(width: cards.map(\.maxX).max() ?? 0, height: cards.last?.maxY ?? 0)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        for (view, frame) in zip(subviews, frames(width: bounds.width, subviews: subviews)) {
-            view.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
-                       anchor: .topLeading, proposal: ProposedViewSize(frame.size))
-        }
-    }
-
-    private func frames(width: CGFloat, subviews: Subviews) -> [CGRect] {
-        let spacing = Theme.Space.s
-        var cards: [CGRect] = []
-        var x: CGFloat = 0
-        var y: CGFloat = 0
-        var rowStart = 0
-        var rowHeight: CGFloat = 0
-
-        for view in subviews {
-            let cardWidth = min(width, max(144, view.sizeThatFits(.unspecified).width))
-            if x > 0, x + cardWidth > width {
-                for index in rowStart..<cards.count { cards[index].size.height = rowHeight }
-                y += rowHeight + spacing
-                x = 0
-                rowHeight = 0
-                rowStart = cards.count
-            }
-            let size = view.sizeThatFits(ProposedViewSize(width: cardWidth, height: nil))
-            rowHeight = max(rowHeight, size.height)
-            cards.append(CGRect(x: x, y: y, width: cardWidth, height: size.height))
-            x += cardWidth + spacing
-        }
-        for index in rowStart..<cards.count { cards[index].size.height = rowHeight }
-        return cards
     }
 }
 

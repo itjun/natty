@@ -34,7 +34,7 @@ enum QuickCommandCollection: Hashable, Identifiable {
     }
     var title: String {
         switch self {
-        case .common: String(localized: "Command Library")
+        case .common: String(localized: "General")
         case .local: String(localized: "This Mac")
         case .host(let host): host
         }
@@ -51,15 +51,34 @@ enum QuickCommandCollection: Hashable, Identifiable {
 
     func orderedCommands(in commands: [QuickCommand], sidebarContext: QuickCommandContext?) -> [QuickCommand] {
         let ordered = commands.filter(contains).sorted(by: QuickCommand.displayOrder)
-        guard self != .common, let context = sidebarContext, context.host == host else { return ordered }
-        // 当前目录可见的命令使用终端侧栏原号；其余目录和待修复的命令接在后面。
-        return ordered.filter { $0.appearsInSidebar(for: context) } + ordered.filter { !$0.appearsInSidebar(for: context) }
+        let active = ordered.filter { !$0.isDisabled }
+        let disabled = ordered.filter(\.isDisabled)
+        guard self != .common, let context = sidebarContext, context.host == host else {
+            return active + disabled
+        }
+        // 当前目录可见的命令使用终端侧栏原号；其余目录和待修复的命令接在后面；已停用统一沉底。
+        let visible = active.filter { $0.appearsInSidebar(for: context) }
+        let rest = active.filter { !$0.appearsInSidebar(for: context) }
+        return visible + rest + disabled
     }
 
-    static func available(in commands: [QuickCommand]) -> [Self] {
+    static func available(in commands: [QuickCommand], configuredHosts: [String] = []) -> [Self] {
         let owners = Set(commands.map(Self.owner))
-        let hosts = owners.compactMap(\.host).sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-        return [.common] + [.local].filter { owners.contains($0) } + hosts.map(Self.host)
+        let hosts = Set(owners.compactMap(\.host)).union(configuredHosts)
+            .filter { !$0.isEmpty }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        if configuredHosts.isEmpty {
+            return [.common] + [.local].filter { owners.contains($0) } + hosts.map(Self.host)
+        }
+        return [.common, .local] + hosts.map(Self.host)
+    }
+
+    static func allCollections(in commands: [QuickCommand], configuredHosts: [String]) -> [Self] {
+        let owners = Set(commands.map(Self.owner))
+        let hosts = Set(owners.compactMap(\.host)).union(configuredHosts)
+            .filter { !$0.isEmpty }
+            .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        return [.common, .local] + hosts.map(Self.host)
     }
     func draft(in context: QuickCommandContext) -> QuickCommand {
         if self == .common { return QuickCommand(scope: .all) }
@@ -83,6 +102,64 @@ struct QuickCommand: Codable, Hashable, Identifiable, Sendable {
     var updatedAt = Date()
     /// Imported host/path bindings remain visible in the library until explicitly repaired.
     var needsRepair = false
+    /// 停用后保留在命令管理页中，不在终端右侧命令栏展示，也不触发执行。
+    var isDisabled = false
+
+    enum CodingKeys: String, CodingKey {
+        case id, alias, command, group, scope, host, directory, includesSubdirectories, order, updatedAt, needsRepair, isDisabled
+    }
+
+    init(id: UUID = UUID(), alias: String = "", command: String = "", group: String = "",
+         scope: QuickCommandScope = .directory, host: String? = nil, directory: String? = nil,
+         includesSubdirectories: Bool = false, order: Int = 0, updatedAt: Date = Date(),
+         needsRepair: Bool = false, isDisabled: Bool = false) {
+        self.id = id
+        self.alias = alias
+        self.command = command
+        self.group = group
+        self.scope = scope
+        self.host = host
+        self.directory = directory
+        self.includesSubdirectories = includesSubdirectories
+        self.order = order
+        self.updatedAt = updatedAt
+        self.needsRepair = needsRepair
+        self.isDisabled = isDisabled
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        alias = try container.decode(String.self, forKey: .alias)
+        command = try container.decode(String.self, forKey: .command)
+        group = try container.decode(String.self, forKey: .group)
+        scope = try container.decode(QuickCommandScope.self, forKey: .scope)
+        host = try container.decodeIfPresent(String.self, forKey: .host)
+        directory = try container.decodeIfPresent(String.self, forKey: .directory)
+        includesSubdirectories = try container.decode(Bool.self, forKey: .includesSubdirectories)
+        order = try container.decode(Int.self, forKey: .order)
+        updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        needsRepair = try container.decode(Bool.self, forKey: .needsRepair)
+        isDisabled = try container.decodeIfPresent(Bool.self, forKey: .isDisabled) ?? false
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(alias, forKey: .alias)
+        try container.encode(command, forKey: .command)
+        try container.encode(group, forKey: .group)
+        try container.encode(scope, forKey: .scope)
+        try container.encodeIfPresent(host, forKey: .host)
+        try container.encodeIfPresent(directory, forKey: .directory)
+        try container.encode(includesSubdirectories, forKey: .includesSubdirectories)
+        try container.encode(order, forKey: .order)
+        try container.encode(updatedAt, forKey: .updatedAt)
+        try container.encode(needsRepair, forKey: .needsRepair)
+        if isDisabled {
+            try container.encode(true, forKey: .isDisabled)
+        }
+    }
 
     func matchesSearch(_ query: String) -> Bool {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -91,7 +168,7 @@ struct QuickCommand: Codable, Hashable, Identifiable, Sendable {
     }
 
     func matches(_ context: QuickCommandContext) -> Bool {
-        guard !needsRepair else { return false }
+        guard !needsRepair, !isDisabled else { return false }
         switch scope {
         case .all: return true
         case .local: return context.host == nil
@@ -104,6 +181,15 @@ struct QuickCommand: Codable, Hashable, Identifiable, Sendable {
 
     func appearsInSidebar(for context: QuickCommandContext) -> Bool {
         scope != .all && matches(context)
+    }
+
+    /// 右侧命令栏直接按当前终端可用分类展示：当前目录、本机或当前主机通用、通用命令库。
+    var sidebarCategory: QuickCommandSidebarCategory {
+        switch scope {
+        case .directory: return .directory
+        case .local, .host: return .hostWide
+        case .all: return .common
+        }
     }
 
     var section: Int { scope == .directory ? 0 : scope == .all ? 2 : 1 }
@@ -259,13 +345,82 @@ struct QuickCommandNumberedEntry: Identifiable, Equatable, Sendable {
     var id: UUID { item.id }
 }
 
+enum QuickCommandSidebarCategory: String, CaseIterable, Identifiable, Sendable {
+    case directory
+    case hostWide
+    case common
+
+    var id: String { rawValue }
+
+    func title(for context: QuickCommandContext) -> String {
+        switch self {
+        case .directory:
+            return String(localized: "Current Folder")
+        case .hostWide:
+            if let host = context.host, !host.isEmpty {
+                return String(format: String(localized: "%@ General"), host)
+            }
+            return String(localized: "This Mac General")
+        case .common:
+            return String(localized: "General")
+        }
+    }
+
+    func pathLabel(for context: QuickCommandContext) -> String? {
+        guard self == .directory, let dir = context.directory, !dir.isEmpty else { return nil }
+        if context.host == nil {
+            let home = FileManager.default.homeDirectoryForCurrentUser.path
+            if dir == home { return "~" }
+            if dir.hasPrefix(home + "/") { return "~" + dir.dropFirst(home.count) }
+        }
+        return dir
+    }
+
+    func tooltip(for context: QuickCommandContext) -> String {
+        switch self {
+        case .directory:
+            guard let dir = context.directory, !dir.isEmpty else { return title(for: context) }
+            if context.host == nil {
+                let home = FileManager.default.homeDirectoryForCurrentUser.path
+                if dir == home { return "~" }
+                if dir.hasPrefix(home + "/") { return "~" + dir.dropFirst(home.count) }
+            }
+            return dir
+        case .hostWide:
+            if let host = context.host, !host.isEmpty {
+                return String(format: String(localized: "All Folders on %@"), host)
+            }
+            return String(localized: "All Folders on This Mac")
+        case .common:
+            return String(localized: "All Hosts")
+        }
+    }
+
+    func draft(in context: QuickCommandContext) -> QuickCommand {
+        switch self {
+        case .common:
+            return QuickCommand(scope: .all)
+        case .hostWide:
+            return QuickCommand(scope: context.host == nil ? .local : .host, host: context.host, directory: nil)
+        case .directory:
+            let dir = context.directory
+            return QuickCommand(
+                scope: dir == nil ? (context.host == nil ? .local : .host) : .directory,
+                host: context.host,
+                directory: dir
+            )
+        }
+    }
+}
+
 enum QuickCommandDirectoryGroupKind: Hashable, Sendable {
     case common
     case directory(path: String, includesSubdirectories: Bool)
     case hostWide(isLocal: Bool)
+    case disabled
 }
 
-/// 相邻且归属同一工作目录的命令合并为一个组头，保留侧栏原始序号与排列顺序。
+/// 相邻且归属同一工作目录的命令合并为一个组头，已停用统一收到列表底部单独分组。
 struct QuickCommandDirectoryGroup: Identifiable, Equatable, Sendable {
     let id: String
     let kind: QuickCommandDirectoryGroupKind
@@ -277,27 +432,37 @@ struct QuickCommandDirectoryGroup: Identifiable, Equatable, Sendable {
                       in collection: QuickCommandCollection) -> [QuickCommandDirectoryGroup] {
         let numbered = entries.map { QuickCommandNumberedEntry(number: $0.offset + 1, item: $0.element) }
         guard !numbered.isEmpty else { return [] }
+        let active = numbered.filter { !$0.item.isDisabled }
+        let disabled = numbered.filter { $0.item.isDisabled }
+        var result: [QuickCommandDirectoryGroup] = []
         if collection == .common {
-            return [QuickCommandDirectoryGroup(id: "common", kind: .common, entries: numbered)]
-        }
-        var groups: [(kind: QuickCommandDirectoryGroupKind, items: [QuickCommandNumberedEntry])] = []
-        for entry in numbered {
-            let kind: QuickCommandDirectoryGroupKind
-            if entry.item.scope == .directory, let path = entry.item.directory, !path.isEmpty {
-                kind = .directory(path: path, includesSubdirectories: entry.item.includesSubdirectories)
-            } else {
-                kind = .hostWide(isLocal: collection == .local)
+            if !active.isEmpty {
+                result.append(QuickCommandDirectoryGroup(id: "common", kind: .common, entries: active))
             }
-            if let last = groups.last, last.kind == kind {
-                groups[groups.count - 1].items.append(entry)
-            } else {
-                groups.append((kind: kind, items: [entry]))
+        } else {
+            var groups: [(kind: QuickCommandDirectoryGroupKind, items: [QuickCommandNumberedEntry])] = []
+            for entry in active {
+                let kind: QuickCommandDirectoryGroupKind
+                if entry.item.scope == .directory, let path = entry.item.directory, !path.isEmpty {
+                    kind = .directory(path: path, includesSubdirectories: entry.item.includesSubdirectories)
+                } else {
+                    kind = .hostWide(isLocal: collection == .local)
+                }
+                if let last = groups.last, last.kind == kind {
+                    groups[groups.count - 1].items.append(entry)
+                } else {
+                    groups.append((kind: kind, items: [entry]))
+                }
+            }
+            result = groups.enumerated().map { index, bucket in
+                QuickCommandDirectoryGroup(id: "group-\(index)-\(bucket.items[0].id.uuidString)",
+                                           kind: bucket.kind, entries: bucket.items)
             }
         }
-        return groups.enumerated().map { index, bucket in
-            QuickCommandDirectoryGroup(id: "group-\(index)-\(bucket.items[0].id.uuidString)",
-                                       kind: bucket.kind, entries: bucket.items)
+        if !disabled.isEmpty {
+            result.append(QuickCommandDirectoryGroup(id: "disabled", kind: .disabled, entries: disabled))
         }
+        return result
     }
 }
 

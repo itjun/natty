@@ -28,15 +28,67 @@ extension AppModel {
         return runSidebarQuickCommand(item.id, in: window, targetTabID: tabID)
     }
 
-    func copyLibraryCommand(_ id: UUID, to destination: QuickCommandCollection, in window: WindowState) {
+    func copyLibraryCommand(_ id: UUID, to destination: QuickCommandCollection, directory: String? = nil, in window: WindowState, switchCollection: Bool = true) {
         do {
-            let copy = try QuickCommandStore.shared.copyCommand(id, to: destination)
+            let copy = try QuickCommandStore.shared.copyCommand(id, to: destination, directory: directory)
             window.commandLibraryMessage = String(format: String(localized: "Copied to %@"), destination.title)
-            if window.section == .commands {
+            if window.section == .commands && switchCollection {
                 window.commandLibraryCollection = QuickCommandCollection.owner(of: copy)
                 window.commandLibrarySelection = copy.id
             }
         } catch { window.commandLibraryMessage = error.localizedDescription }
+    }
+
+    /// 填入到当前终端输入行（不自动回车）；多行文本沿用终端已有的粘贴确认。
+    @discardableResult
+    func fillQuickCommand(_ item: QuickCommand, in window: WindowState, targetTabID: UUID? = nil) -> Bool {
+        let context = commandContext(in: window, targetTabID: targetTabID)
+        guard let sessionID = context.sessionID else { return false }
+        if let targetTabID {
+            selectOnly(targetTabID, in: window, focusTerminal: false)
+        }
+        return SSHTerminalRegistry.pasteLibraryText(item.command, into: sessionID)
+    }
+
+    /// 从「命令」管理页跳回匹配的终端并选中该命令；若尚无匹配终端则在目标主机/目录新开一个。
+    func openCommandInTerminal(_ item: QuickCommand, in window: WindowState) {
+        let tabIDs = sidebarOrder(in: window)
+        let ownTabs = tabIDs.compactMap { id in tabs.first { $0.id == id && $0.hasTerminal } }
+        let matchedTab: TerminalTab?
+        if item.scope == .all {
+            matchedTab = selectedTab(in: window).flatMap { $0.hasTerminal ? $0 : nil } ?? ownTabs.first
+        } else {
+            let sameHost = ownTabs.filter { ($0.isLocal ? nil : $0.alias) == item.host }
+            if item.scope == .directory, let dir = item.directory {
+                matchedTab = sameHost.first { tab in
+                    let current = quickCommandContext(for: tab).directory
+                    return current.map { QuickCommand.contains(base: dir, path: $0, descendants: item.includesSubdirectories) } ?? false
+                } ?? sameHost.first
+            } else {
+                matchedTab = sameHost.first
+            }
+        }
+        if let tab = matchedTab {
+            showSection(.terminals, in: window)
+            selectOnly(tab.id, in: window)
+            updateSharedCommandSidebar(for: tab.id) { $0.isExpanded = true }
+            commandSidebars[tab.id, default: TerminalCommandSidebarState()].selectedCommandID = item.id
+            return
+        }
+        showSection(.terminals, in: window)
+        if let host = item.host, !host.isEmpty {
+            if let dir = item.directory, !dir.isEmpty {
+                openTerminal(at: dir, host: host, in: window)
+            } else {
+                openHost(host, in: window)
+            }
+        } else {
+            openLocalTerminal(at: item.directory, in: window)
+        }
+        if let tabID = window.selectedTabID {
+            updateSharedCommandSidebar(for: tabID) { $0.isExpanded = true }
+            commandSidebars[tabID, default: TerminalCommandSidebarState()].selectedCommandID = item.id
+        }
     }
 
     func executeQuickCommand(_ request: QuickCommandRunRequest, in window: WindowState, newTerminal: Bool, targetTabID: UUID? = nil) async throws {

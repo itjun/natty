@@ -205,11 +205,27 @@ struct RootView: View {
     private var sidebar: some View {
         VStack(spacing: 0) {
             VStack(spacing: 4) {
-                navigationRow("Terminal", symbol: "terminal", active: !filesMode && !commandsMode) { model.hideFiles(in: window) }
+                navigationRow("Terminal", symbol: "terminal", active: !filesMode && !commandsMode) {
+                    if commandsMode {
+                        window.confirmDiscardCommandDraftIfNeeded {
+                            window.commandLibraryDraft = nil
+                            model.hideFiles(in: window)
+                        }
+                    } else {
+                        model.hideFiles(in: window)
+                    }
+                }
                     .accessibilityIdentifier("workspace.terminal")
                     .help(String(localized: "Switch Terminals and Files") + " (" + AppShortcuts.display(for: .openFileBrowser) + ")")
                 navigationRow("Files", symbol: "folder", active: filesMode) {
-                    model.openFilesPage(in: window)
+                    if commandsMode {
+                        window.confirmDiscardCommandDraftIfNeeded {
+                            window.commandLibraryDraft = nil
+                            model.openFilesPage(in: window)
+                        }
+                    } else {
+                        model.openFilesPage(in: window)
+                    }
                 }
                 .background(BoundsAnchor { dropRelay.filesButtonAnchor = $0 })
                 .accessibilityIdentifier("workspace.files")
@@ -1143,7 +1159,7 @@ enum FileBrowserLayout {
     static let folderColor = Color(red: 0x4C / 255, green: 0x8D / 255, blue: 0xFF / 255)
     static let previewByteLimit = 512 * 1024
     /// Tab strip above each side of the Files area, as in Xftp.
-    static let tabStripHeight: CGFloat = 40
+    static let tabStripHeight: CGFloat = ShellLayout.compactHeaderHeight
     static let tabMinWidth: CGFloat = 56
     static let tabMaxWidth: CGFloat = 180
     /// Share of a pane's width and height kept from each edge: dropping a tab inside joins the pane.

@@ -7,6 +7,7 @@ struct QuickCommandDragHandle: NSViewRepresentable {
     let item: QuickCommand
     let chrome: WindowChrome
     let onClick: () -> Void
+    var onClickWithModifiers: ((NSEvent.ModifierFlags) -> Void)? = nil
     let onDoubleClick: () -> Void
     let onDragStart: () -> Void
 
@@ -17,6 +18,7 @@ struct QuickCommandDragHandle: NSViewRepresentable {
         view.title = item.alias
         view.chrome = chrome
         view.onClick = onClick
+        view.onClickWithModifiers = onClickWithModifiers
         view.onDoubleClick = onDoubleClick
         view.onDragStart = onDragStart
     }
@@ -28,6 +30,7 @@ final class QuickCommandDragHandleView: NSView {
     var title = ""
     var chrome = WindowChrome(isDark: false)
     var onClick: () -> Void = {}
+    var onClickWithModifiers: ((NSEvent.ModifierFlags) -> Void)?
     var onDoubleClick: () -> Void = {}
     var onDragStart: () -> Void = {}
     override var mouseDownCanMoveWindow: Bool { false }
@@ -106,11 +109,13 @@ final class QuickCommandDragHandleView: NSView {
         var target: SSHTerminalNSView?
         var reorderTarget: QuickCommandReorderTargetView?
         var copyTarget: QuickCommandCopyTargetView?
+        var folderTarget: QuickCommandFolderDropTargetView?
         var preview: NSPanel?
         defer {
             target?.highlightQuickCommand(nil)
             reorderTarget?.insertionAfter = nil
             copyTarget?.isHighlighted = false
+            folderTarget?.isHighlighted = false
             preview?.close()
             let pointer = convert(window.mouseLocationOutsideOfEventStream, from: nil)
             (bounds.intersection(visibleRect).contains(pointer) ? NSCursor.pointingHand : NSCursor.arrow).set()
@@ -131,6 +136,8 @@ final class QuickCommandDragHandleView: NSView {
                     }
                     if let destination = QuickCommandCopyTargetView.target(at: drop.point, in: drop.window, commandID: id) {
                         destination.onCopy(id)
+                    } else if let folder = QuickCommandFolderDropTargetView.target(at: drop.point, in: drop.window, commandID: id) {
+                        folder.onMove(id)
                     } else if let row = Self.reorderTarget(at: drop.point, in: drop.window, sourceID: id, section: self.section) {
                         row.move(id, after: row.isAfter(drop.point))
                     } else {
@@ -139,7 +146,11 @@ final class QuickCommandDragHandleView: NSView {
                 } else if clickCount == 2 {
                     self.onDoubleClick()
                 } else if clickCount == 1 {
-                    self.onClick()
+                    if let onClickWithModifiers = self.onClickWithModifiers {
+                        onClickWithModifiers(event.modifierFlags)
+                    } else {
+                        self.onClick()
+                    }
                 }
                 stop.pointee = true
                 return
@@ -170,16 +181,19 @@ final class QuickCommandDragHandleView: NSView {
             let destination = drop.flatMap { QuickCommandCopyTargetView.target(at: $0.point, in: $0.window, commandID: id) }
             if destination !== copyTarget { copyTarget?.isHighlighted = false; copyTarget = destination }
             copyTarget?.isHighlighted = true
-            let row = destination == nil ? drop.flatMap { Self.reorderTarget(at: $0.point, in: $0.window, sourceID: id, section: self.section) } : nil
+            let folder = destination == nil ? drop.flatMap { QuickCommandFolderDropTargetView.target(at: $0.point, in: $0.window, commandID: id) } : nil
+            if folder !== folderTarget { folderTarget?.isHighlighted = false; folderTarget = folder }
+            folderTarget?.isHighlighted = true
+            let row = destination == nil && folder == nil ? drop.flatMap { Self.reorderTarget(at: $0.point, in: $0.window, sourceID: id, section: self.section) } : nil
             if row !== reorderTarget { reorderTarget?.insertionAfter = nil; reorderTarget = row }
             row?.insertionAfter = drop.map { row?.isAfter($0.point) ?? false }
-            let candidate = row == nil && destination == nil ? drop.flatMap { Self.terminal(at: $0.point, in: $0.window) } : nil
+            let candidate = row == nil && destination == nil && folder == nil ? drop.flatMap { Self.terminal(at: $0.point, in: $0.window) } : nil
             if candidate !== target { target?.highlightQuickCommand(nil); target = candidate }
             let accepted = target?.acceptsQuickCommand(id) == true
             target?.highlightQuickCommand(accepted ? id : nil)
             preview?.setFrameOrigin(NSPoint(x: screen.x + 12, y: screen.y - 36))
             preview?.orderFrontRegardless()
-            (row != nil ? NSCursor.closedHand : accepted || destination != nil ? NSCursor.dragCopy : NSCursor.operationNotAllowed).set()
+            (row != nil || folder != nil ? NSCursor.closedHand : accepted || destination != nil ? NSCursor.dragCopy : NSCursor.operationNotAllowed).set()
         }
     }
 }
@@ -219,15 +233,19 @@ final class QuickCommandReorderTargetView: NSView {
     }
 }
 
-/// 主机行的公共文本接收区只落盘副本，不连接主机或执行命令。
+/// 主机或分类行的复制接收区只落盘副本，不连接主机或执行命令。
 struct QuickCommandCopyTarget: NSViewRepresentable {
     let chrome: WindowChrome
+    var acceptsAnyCommand = false
+    var destinationCollection: QuickCommandCollection? = nil
     let onCopy: (UUID) -> Void
     @Environment(\.isEnabled) private var isEnabled
     func makeNSView(context: Context) -> QuickCommandCopyTargetView { QuickCommandCopyTargetView() }
     func updateNSView(_ view: QuickCommandCopyTargetView, context: Context) {
         view.accent = NSColor(chrome.accent)
         view.isEnabled = isEnabled
+        view.acceptsAnyCommand = acceptsAnyCommand
+        view.destinationCollection = destinationCollection
         view.onCopy = onCopy
     }
 }
@@ -235,15 +253,26 @@ struct QuickCommandCopyTarget: NSViewRepresentable {
 final class QuickCommandCopyTargetView: NSView {
     var onCopy: (UUID) -> Void = { _ in }
     var isEnabled = true
+    var acceptsAnyCommand = false
+    var destinationCollection: QuickCommandCollection?
     var accent = NSColor.controlAccentColor
     var isHighlighted = false { didSet { needsDisplay = true } }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     static func target(at point: NSPoint, in window: NSWindow, commandID: UUID) -> QuickCommandCopyTargetView? {
         guard let command = QuickCommandStore.shared.commands.first(where: { $0.id == commandID }),
-              command.scope == .all, !command.needsRepair else { return nil }
+              !command.needsRepair else { return nil }
+        let sourceOwner = QuickCommandCollection.owner(of: command)
+        func accepts(_ target: QuickCommandCopyTargetView) -> Bool {
+            guard target.isEnabled else { return false }
+            if target.acceptsAnyCommand {
+                if let dest = target.destinationCollection, dest == sourceOwner { return false }
+                return true
+            }
+            return command.scope == .all
+        }
         func find(in view: NSView) -> QuickCommandCopyTargetView? {
             guard !view.isHiddenOrHasHiddenAncestor else { return nil }
-            if let target = view as? QuickCommandCopyTargetView, target.isEnabled,
+            if let target = view as? QuickCommandCopyTargetView, accepts(target),
                target.bounds.intersection(target.visibleRect).contains(target.convert(point, from: nil)) { return target }
             for child in view.subviews { if let target = find(in: child) { return target } }
             return nil
@@ -253,6 +282,56 @@ final class QuickCommandCopyTargetView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         guard isHighlighted else { return }
         accent.withAlphaComponent(0.22).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: Theme.Radius.control, yRadius: Theme.Radius.control).fill()
+    }
+}
+
+/// 命令管理页的目录分组标题接收区：拖入同主机命令可更改其绑定目录或取消目录限制。
+struct QuickCommandFolderDropTarget: NSViewRepresentable {
+    let chrome: WindowChrome
+    let collection: QuickCommandCollection
+    let targetDirectory: String?
+    let onMove: (UUID) -> Void
+    @Environment(\.isEnabled) private var isEnabled
+    func makeNSView(context: Context) -> QuickCommandFolderDropTargetView { QuickCommandFolderDropTargetView() }
+    func updateNSView(_ view: QuickCommandFolderDropTargetView, context: Context) {
+        view.accent = NSColor(chrome.accent)
+        view.isEnabled = isEnabled
+        view.collection = collection
+        view.targetDirectory = targetDirectory
+        view.onMove = onMove
+    }
+}
+
+final class QuickCommandFolderDropTargetView: NSView {
+    var onMove: (UUID) -> Void = { _ in }
+    var isEnabled = true
+    var collection: QuickCommandCollection = .common
+    var targetDirectory: String?
+    var accent = NSColor.controlAccentColor
+    var isHighlighted = false { didSet { needsDisplay = true } }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    static func target(at point: NSPoint, in window: NSWindow, commandID: UUID) -> QuickCommandFolderDropTargetView? {
+        guard let command = QuickCommandStore.shared.commands.first(where: { $0.id == commandID }),
+              !command.needsRepair else { return nil }
+        let owner = QuickCommandCollection.owner(of: command)
+        let currentDir = command.scope == .directory ? command.directory : nil
+        func accepts(_ target: QuickCommandFolderDropTargetView) -> Bool {
+            guard target.isEnabled, target.collection != .common, target.collection == owner else { return false }
+            return currentDir != target.targetDirectory
+        }
+        func find(in view: NSView) -> QuickCommandFolderDropTargetView? {
+            guard !view.isHiddenOrHasHiddenAncestor else { return nil }
+            if let target = view as? QuickCommandFolderDropTargetView, accepts(target),
+               target.bounds.intersection(target.visibleRect).contains(target.convert(point, from: nil)) { return target }
+            for child in view.subviews { if let target = find(in: child) { return target } }
+            return nil
+        }
+        return window.contentView.flatMap { find(in: $0) }
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        guard isHighlighted else { return }
+        accent.withAlphaComponent(0.18).setFill()
         NSBezierPath(roundedRect: bounds, xRadius: Theme.Radius.control, yRadius: Theme.Radius.control).fill()
     }
 }

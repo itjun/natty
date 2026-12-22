@@ -25,19 +25,141 @@ final class QuickCommandStore: ObservableObject {
         else { item.order = (next.map(\.order).max() ?? -1) + 1; next.append(item) }
         try replace(next)
     }
-    /// 公共文本生成独立副本，不保留来源 ID，也不校验或连接目标主机。
+    /// 公共文本或跨主机命令生成独立副本，不保留来源 ID，也不校验或连接目标主机。
     @discardableResult
-    func copyCommand(_ id: UUID, to destination: QuickCommandCollection) throws -> QuickCommand {
+    func copyCommand(_ id: UUID, to destination: QuickCommandCollection, directory: String? = nil) throws -> QuickCommand {
         guard let source = commands.first(where: { $0.id == id }), !source.needsRepair else { throw QuickCommandError.invalidCommand }
+        let targetScope: QuickCommandScope
+        let targetDirectory: String?
+        if destination == .common {
+            targetScope = .all
+            targetDirectory = nil
+        } else if let directory, QuickCommand.validPath(directory) {
+            targetScope = .directory
+            targetDirectory = QuickCommand.path(directory)
+        } else {
+            targetScope = destination == .local ? .local : .host
+            targetDirectory = nil
+        }
         var copy = QuickCommand(alias: source.alias, command: source.command, group: source.group,
-                                scope: destination == .common ? .all : destination == .local ? .local : .host,
-                                host: destination.host)
+                                scope: targetScope,
+                                host: destination.host,
+                                directory: targetDirectory)
         copy = try copy.validated()
         try save(copy)
         return copy
     }
 
+    /// 批量复制到目标主机/命令库（单次原子写入），支持整机通用、保留原目录或指定目标目录。
+    enum BatchCopyDirectoryMode: Equatable {
+        case hostWide
+        case preserveOriginal
+        case specific(String)
+    }
+
+    @discardableResult
+    func copyCommands(_ ids: [UUID], to destination: QuickCommandCollection,
+                      directoryMode: BatchCopyDirectoryMode = .hostWide) throws -> [QuickCommand] {
+        let sources = ids.compactMap { id in commands.first(where: { $0.id == id && !$0.needsRepair }) }
+        guard !sources.isEmpty else { return [] }
+        var next = commands
+        var nextOrder = (next.map(\.order).max() ?? -1) + 1
+        var created: [QuickCommand] = []
+        let now = Date()
+        for source in sources {
+            let targetScope: QuickCommandScope
+            let targetDirectory: String?
+            if destination == .common {
+                targetScope = .all
+                targetDirectory = nil
+            } else {
+                switch directoryMode {
+                case .hostWide:
+                    targetScope = destination == .local ? .local : .host
+                    targetDirectory = nil
+                case .preserveOriginal:
+                    if source.scope == .directory, let dir = source.directory, QuickCommand.validPath(dir) {
+                        targetScope = .directory
+                        targetDirectory = QuickCommand.path(dir)
+                    } else {
+                        targetScope = destination == .local ? .local : .host
+                        targetDirectory = nil
+                    }
+                case .specific(let dir):
+                    guard QuickCommand.validPath(dir) else { throw QuickCommandError.invalidDirectory }
+                    targetScope = .directory
+                    targetDirectory = QuickCommand.path(dir)
+                }
+            }
+            var copy = QuickCommand(
+                alias: source.alias,
+                command: source.command,
+                group: source.group,
+                scope: targetScope,
+                host: destination.host,
+                directory: targetDirectory,
+                order: nextOrder,
+                updatedAt: now
+            )
+            copy = try copy.validated()
+            nextOrder += 1
+            next.append(copy)
+            created.append(copy)
+        }
+        try replace(next)
+        return created
+    }
+
     func remove(_ id: UUID) throws { try replace(commands.filter { $0.id != id }) }
+
+    func removeMany(_ ids: Set<UUID>) throws {
+        guard !ids.isEmpty else { return }
+        try replace(commands.filter { !ids.contains($0.id) })
+    }
+
+    func setDisabled(_ isDisabled: Bool, for id: UUID) throws {
+        try setDisabled(isDisabled, for: Set([id]))
+    }
+
+    func setDisabled(_ isDisabled: Bool, for ids: Set<UUID>) throws {
+        guard !ids.isEmpty else { return }
+        let now = Date()
+        var changed = false
+        let next = commands.map { item -> QuickCommand in
+            guard ids.contains(item.id), item.isDisabled != isDisabled else { return item }
+            var copy = item
+            copy.isDisabled = isDisabled
+            copy.updatedAt = now
+            changed = true
+            return copy
+        }
+        guard changed else { return }
+        try replace(next)
+    }
+
+    /// 将命令移动到同一主机下的另一个目录，或清除目录限制改为整机通用。
+    @discardableResult
+    func moveToDirectory(_ id: UUID, directory: String?, collection: QuickCommandCollection) throws -> QuickCommand? {
+        guard collection != .common,
+              var item = commands.first(where: { $0.id == id }),
+              QuickCommandCollection.owner(of: item) == collection else { return nil }
+        if let directory, !directory.isEmpty {
+            let normalized = QuickCommand.path(directory)
+            guard item.scope != .directory || item.directory != normalized else { return nil }
+            item.scope = .directory
+            item.directory = normalized
+            item.includesSubdirectories = false
+        } else {
+            let targetScope: QuickCommandScope = collection == .local ? .local : .host
+            guard item.scope != targetScope || item.directory != nil else { return nil }
+            item.scope = targetScope
+            item.directory = nil
+            item.includesSubdirectories = false
+        }
+        item = try item.validated()
+        try save(item)
+        return item
+    }
     @discardableResult
     func move(_ id: UUID, relativeTo targetID: UUID, after: Bool) throws -> Bool {
         guard id != targetID, let source = commands.first(where: { $0.id == id }),

@@ -153,7 +153,7 @@ struct QuickCommandEditor: View {
                                     isReadOnly: !editable, onFocusChange: editable ? { commandFocused = $0 } : nil)
             .frame(height: max(Theme.Control.height, CGFloat(visibleLines) * 18 + 12))
             .background(background, in: shape)
-            .clipShape(shape)
+            .inputFocusRing(editable && commandFocused)
     }
 
     private var directoryField: some View {

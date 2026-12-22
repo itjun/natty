@@ -69,6 +69,8 @@ final class WindowState: ObservableObject, Identifiable {
         self.frame = frame
     }
 
+    var commandLibrarySaveHandler: (() -> Bool)?
+
     func confirmDiscardCommandDraftIfNeeded(perform action: @escaping () -> Void) {
         guard commandLibraryDraft != nil, isCommandLibraryDraftDirty,
               let owner = MainWindowManager.shared.window(for: self) ?? NSApp.keyWindow,
@@ -80,6 +82,26 @@ final class WindowState: ObservableObject, Identifiable {
         let alert = FamilyAlert()
         alert.messageText = String(localized: "Discard Unsaved Changes?")
         alert.informativeText = String(localized: "Your edits to this command have not been saved.")
+        if let saveHandler = commandLibrarySaveHandler {
+            alert.addButton(withTitle: String(localized: "Save"))
+            alert.addButton(withTitle: String(localized: "Discard Changes"))
+            alert.addButton(withTitle: String(localized: "Keep Editing"))
+            alert.beginSheetModal(for: owner) { [weak self] response in
+                switch response {
+                case .alertFirstButtonReturn:
+                    if saveHandler() {
+                        self?.isCommandLibraryDraftDirty = false
+                        action()
+                    }
+                case .alertSecondButtonReturn:
+                    self?.isCommandLibraryDraftDirty = false
+                    action()
+                default:
+                    break
+                }
+            }
+            return
+        }
         alert.addButton(withTitle: String(localized: "Discard Changes"))
         alert.addButton(withTitle: String(localized: "Keep Editing"))
         alert.beginSheetModal(for: owner) { [weak self] response in
