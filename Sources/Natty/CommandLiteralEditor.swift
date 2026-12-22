@@ -180,9 +180,10 @@ private final class CommandLiteralFieldCell: NSTextFieldCell {
 
 extension NSTextField {
     func applyInputColors(text: NSColor, background: NSColor) {
-        // 圆角边框会自行绘制底色，透明模式由外层统一绘制输入框。
+        // 圆角边框会自行绘制底色；无边框透明模式下由外层统一绘制圆角底色与焦点态，避免出现贴字方的系统蓝框。
         let isOpaqueField = background.alphaComponent > 0
         if isBezeled != isOpaqueField { isBezeled = isOpaqueField }
+        focusRingType = isOpaqueField ? .default : .none
         textColor = text
         backgroundColor = background
         drawsBackground = isOpaqueField
@@ -204,8 +205,9 @@ struct CommandLiteralField: NSViewRepresentable {
     var identifier: String
     var font: NSFont = .monospacedSystemFont(ofSize: 14, weight: .regular)
     var fillsProposedHeight = false
+    var onFocusChange: ((Bool) -> Void)? = nil
 
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text, onFocusChange: onFocusChange) }
 
     func makeNSView(context: Context) -> CommandLiteralTextField {
         let field = CommandLiteralTextField(frame: .zero)
@@ -217,6 +219,7 @@ struct CommandLiteralField: NSViewRepresentable {
 
     func updateNSView(_ field: CommandLiteralTextField, context: Context) {
         context.coordinator.text = $text
+        context.coordinator.onFocusChange = onFocusChange
         field.isEnabled = isEnabled
         field.updateFromModel(text)
         field.placeholderString = placeholder
@@ -230,7 +233,17 @@ struct CommandLiteralField: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var text: Binding<String>
-        init(text: Binding<String>) { self.text = text }
+        var onFocusChange: ((Bool) -> Void)?
+        init(text: Binding<String>, onFocusChange: ((Bool) -> Void)?) {
+            self.text = text
+            self.onFocusChange = onFocusChange
+        }
+        func controlTextDidBeginEditing(_ notification: Notification) {
+            onFocusChange?(true)
+        }
+        func controlTextDidEndEditing(_ notification: Notification) {
+            onFocusChange?(false)
+        }
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextField,
                   (field.currentEditor() as? NSTextView)?.hasMarkedText() != true else { return }
@@ -240,6 +253,15 @@ struct CommandLiteralField: NSViewRepresentable {
 }
 
 /// 系统搜索框，查询变化立即同步到列表。
+final class FocusAwareSearchField: NSSearchField {
+    var onFocusChange: ((Bool) -> Void)?
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted, let onFocusChange { DispatchQueue.main.async { onFocusChange(true) } }
+        return accepted
+    }
+}
+
 struct NativeSearchField: NSViewRepresentable {
     @Binding var text: String
     var placeholder: String
@@ -247,27 +269,57 @@ struct NativeSearchField: NSViewRepresentable {
     var onMoveSelection: ((Int) -> Void)?
     var textColor: NSColor = .labelColor
     var backgroundColor: NSColor = .textBackgroundColor
+    var showsNativeChrome = true
+    var font: NSFont = .systemFont(ofSize: 13)
+    var onFocusChange: ((Bool) -> Void)? = nil
     @Environment(\.isEnabled) private var isEnabled
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
-    func makeNSView(context: Context) -> NSSearchField {
-        let field = NSSearchField()
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text, onFocusChange: onFocusChange) }
+    func makeNSView(context: Context) -> FocusAwareSearchField {
+        let field = FocusAwareSearchField()
         field.sendsSearchStringImmediately = true
+        field.usesSingleLineMode = true
+        field.cell?.isScrollable = true
+        field.cell?.wraps = false
         field.delegate = context.coordinator
         field.setAccessibilityIdentifier(identifier)
         return field
     }
-    func updateNSView(_ field: NSSearchField, context: Context) {
+    func updateNSView(_ field: FocusAwareSearchField, context: Context) {
         context.coordinator.text = $text
         context.coordinator.onMoveSelection = onMoveSelection
+        context.coordinator.onFocusChange = onFocusChange
+        field.onFocusChange = onFocusChange
         if field.stringValue != text { field.stringValue = text }
         field.placeholderString = placeholder
+        field.font = font
         field.isEnabled = isEnabled
-        field.applyInputColors(text: textColor, background: backgroundColor)
+        if !showsNativeChrome {
+            if let cell = field.cell as? NSSearchFieldCell {
+                cell.searchButtonCell = nil
+                cell.cancelButtonCell = nil
+            }
+            field.applyInputColors(text: textColor, background: .clear)
+        } else {
+            field.applyInputColors(text: textColor, background: backgroundColor)
+        }
+    }
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: FocusAwareSearchField, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? nsView.intrinsicContentSize.width, height: nsView.intrinsicContentSize.height)
     }
     final class Coordinator: NSObject, NSSearchFieldDelegate {
         var text: Binding<String>
         var onMoveSelection: ((Int) -> Void)?
-        init(text: Binding<String>) { self.text = text }
+        var onFocusChange: ((Bool) -> Void)?
+        init(text: Binding<String>, onFocusChange: ((Bool) -> Void)?) {
+            self.text = text
+            self.onFocusChange = onFocusChange
+        }
+        func controlTextDidBeginEditing(_ notification: Notification) {
+            onFocusChange?(true)
+        }
+        func controlTextDidEndEditing(_ notification: Notification) {
+            onFocusChange?(false)
+        }
         func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
             guard !textView.hasMarkedText(), let onMoveSelection else { return false }
             switch commandSelector {

@@ -1443,7 +1443,7 @@ final class SSHTerminalNSView: AppTerminalView {
         let paste = makeItem(String(localized: "Paste"), #selector(performPaste(_:)))
         SSHTerminalNSView.showChord(KeyChord(key: "v", modifiers: .command), on: paste)
         menu.addItem(paste)
-        menu.addItem(makeItem(.selectAll, #selector(selectAll(_:))))
+        menu.addItem(makeItem(.selectAll, #selector(selectAllFromMenu(_:))))
         menu.addItem(.separator())
         menu.addItem(makeItem(.find, #selector(findFromMenu(_:))))
         menu.addItem(makeItem(.clearScreen, #selector(clearScreenFromMenu(_:))))
@@ -1590,6 +1590,11 @@ final class SSHTerminalNSView: AppTerminalView {
 
     @objc private func performPaste(_: Any?) {
         pastePlainText()
+    }
+
+    /// The standard `selectAll:` action makes macOS add a system icon to the menu item.
+    @objc private func selectAllFromMenu(_ sender: Any?) {
+        selectAll(sender)
     }
 
     @objc private func closeTerminalFromMenu(_: Any?) {

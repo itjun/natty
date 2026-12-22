@@ -228,17 +228,34 @@ struct TerminalFindBar: View {
     @AppStorage(AppShortcuts.revisionKey) private var shortcutsRevision = 0
     /// The field took the keyboard; the pane becomes the selected one.
     var onFocus: () -> Void
+    @State private var isFieldFocused = false
 
     var body: some View {
         let _ = shortcutsRevision
         if state.isOpen {
             HStack(spacing: Theme.Space.s) {
-                let fill = chrome.gradientControlFill(for: gradientStyle)
-                TerminalFindField(state: state, onFocus: onFocus, isGradientVisible: fill != nil)
-                    .padding(.horizontal, fill == nil ? 0 : Theme.Space.s)
-                    .frame(maxWidth: Theme.PaneStyle.findFieldMaxWidth)
-                    .frame(height: Theme.PaneStyle.findFieldHeight)
-                    .background(fill ?? .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
+                let surfaceFill = chrome.gradientControlFill(for: gradientStyle, isFocused: isFieldFocused)
+                    ?? (isFieldFocused ? chrome.sidebarBackground : chrome.elevated)
+                HStack(spacing: 6) {
+                    TerminalFindField(state: state, onFocus: onFocus, onFocusChange: { isFieldFocused = $0 })
+                    if !state.query.isEmpty {
+                        Button {
+                            state.query = ""
+                            TerminalFind.shared.queryChanged(state)
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(chrome.secondary)
+                        }
+                        .buttonStyle(FamilyPlainButtonStyle())
+                        .accessibilityLabel(Text("Clear Search"))
+                    }
+                }
+                .padding(.horizontal, 9)
+                .frame(maxWidth: Theme.PaneStyle.findFieldMaxWidth)
+                .frame(height: Theme.PaneStyle.findFieldHeight)
+                .background(surfaceFill, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+                .inputFocusRing(isFieldFocused)
                 if let label = state.matchLabel {
                     Text(label)
                         .font(.system(size: 12).monospacedDigit())
@@ -296,11 +313,13 @@ struct TerminalFindBar: View {
 final class TerminalFindTextField: NSTextField {
     weak var findState: TerminalFindState?
     var onFocus: (() -> Void)?
+    var onFocusChange: ((Bool) -> Void)?
 
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
         if accepted {
             onFocus?()
+            if let onFocusChange { DispatchQueue.main.async { onFocusChange(true) } }
         }
         FocusedTerminal.shared.refreshSoon()
         return accepted
@@ -312,29 +331,30 @@ struct TerminalFindField: NSViewRepresentable {
     @Environment(\.windowChrome) private var chrome
     @ObservedObject var state: TerminalFindState
     var onFocus: () -> Void
-    var isGradientVisible = false
+    var onFocusChange: ((Bool) -> Void)? = nil
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator(onFocusChange: onFocusChange) }
 
     func makeNSView(context: Context) -> TerminalFindTextField {
         let field = TerminalFindTextField()
-        field.isBezeled = true
-        field.bezelStyle = .roundedBezel
-        field.focusRingType = .default
+        field.isBezeled = false
+        field.focusRingType = .none
         field.usesSingleLineMode = true
         field.cell?.isScrollable = true
         field.cell?.wraps = false
-        field.font = .systemFont(ofSize: 14)
+        field.font = .systemFont(ofSize: 13)
         field.placeholderString = String(localized: "Find in Terminal")
         field.delegate = context.coordinator
         return field
     }
 
     func updateNSView(_ field: TerminalFindTextField, context: Context) {
+        context.coordinator.onFocusChange = onFocusChange
         field.applyInputColors(text: NSColor(state.failed ? chrome.danger : chrome.text),
-                               background: isGradientVisible ? .clear : NSColor(chrome.background))
+                               background: .clear)
         field.findState = state
         field.onFocus = onFocus
+        field.onFocusChange = onFocusChange
         if field.stringValue != state.query {
             field.stringValue = state.query
         }
@@ -351,8 +371,17 @@ struct TerminalFindField: NSViewRepresentable {
         }
     }
 
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: TerminalFindTextField, context: Context) -> CGSize? {
+        CGSize(width: proposal.width ?? nsView.intrinsicContentSize.width, height: nsView.intrinsicContentSize.height)
+    }
+
     @MainActor
     final class Coordinator: NSObject, NSTextFieldDelegate {
+        var onFocusChange: ((Bool) -> Void)?
+        init(onFocusChange: ((Bool) -> Void)?) { self.onFocusChange = onFocusChange }
+        func controlTextDidBeginEditing(_ notification: Notification) {
+            onFocusChange?(true)
+        }
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? TerminalFindTextField,
                   let state = field.findState else { return }
@@ -365,6 +394,7 @@ struct TerminalFindField: NSViewRepresentable {
         }
 
         func controlTextDidEndEditing(_ notification: Notification) {
+            onFocusChange?(false)
             FocusedTerminal.shared.refreshSoon()
         }
 

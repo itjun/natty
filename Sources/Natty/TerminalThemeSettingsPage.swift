@@ -7,6 +7,7 @@ struct TerminalThemeSettingsPage: View {
     @ObservedObject private var preferences = TerminalThemePreferences.shared
     @ObservedObject private var appearance = AppearanceDriver.shared
     @State private var search = ""
+    @State private var isSearchFocused = false
 
     private var themes: [TerminalThemeDescriptor] {
         TerminalThemeCatalog.shared.filtered(search: search, isDark: appearance.interfaceIsDark)
@@ -15,7 +16,8 @@ struct TerminalThemeSettingsPage: View {
     var body: some View {
         GeometryReader { geometry in
             let count = SettingsLayout.themeColumnCount(width: geometry.size.width)
-            let searchFill = chrome.gradientControlFill(for: gradientStyle)
+            let searchFill = chrome.gradientControlFill(for: gradientStyle, isFocused: isSearchFocused)
+                ?? (isSearchFocused ? chrome.sidebarBackground : chrome.elevated)
             VStack(spacing: Theme.Space.l) {
                 VStack(alignment: .leading, spacing: Theme.Space.s) {
                     HStack(alignment: .top, spacing: Theme.Space.xl) {
@@ -26,12 +28,29 @@ struct TerminalThemeSettingsPage: View {
                         .font(Theme.Font.rowMeta).foregroundStyle(chrome.secondary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                NativeSearchField(text: $search, placeholder: String(localized: "Search Ghostty Themes"),
-                                  identifier: "themes.search", textColor: NSColor(chrome.text),
-                                  backgroundColor: searchFill == nil ? NSColor(chrome.elevated) : .clear)
-                    .padding(.horizontal, searchFill == nil ? 0 : Theme.Space.s)
-                    .frame(height: SettingsLayout.shortcutSearchHeight)
-                    .background(searchFill ?? .clear, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(isSearchFocused ? chrome.accent : chrome.secondary)
+                        .accessibilityHidden(true)
+                    NativeSearchField(text: $search, placeholder: String(localized: "Search Ghostty Themes"),
+                                      identifier: "themes.search", textColor: NSColor(chrome.text),
+                                      backgroundColor: .clear, showsNativeChrome: false,
+                                      onFocusChange: { isSearchFocused = $0 })
+                    if !search.isEmpty {
+                        Button { search = "" } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.system(size: 12))
+                                .foregroundStyle(chrome.secondary)
+                        }
+                        .buttonStyle(FamilyPlainButtonStyle())
+                        .accessibilityLabel(Text("Clear Search"))
+                    }
+                }
+                .padding(.horizontal, 9)
+                .frame(height: SettingsLayout.shortcutSearchHeight)
+                .background(searchFill, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+                .inputFocusRing(isSearchFocused)
                 if let issue = preferences.error ?? TerminalThemeCatalog.shared.issue {
                     Text(verbatim: issue)
                         .foregroundStyle(chrome.warning)

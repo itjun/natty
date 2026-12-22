@@ -297,7 +297,7 @@ private struct FileEndpointTitle: View {
     @ObservedObject var column: FileColumn
 
     var body: some View {
-        Text(verbatim: column.title).font(.headline).lineLimit(1)
+        Text(verbatim: column.title).font(Theme.Font.sectionTitle).lineLimit(1)
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .familyContextMenu {

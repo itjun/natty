@@ -47,19 +47,34 @@ struct FileColumnHeader<Endpoint: View>: View {
     }
 
     private var filterField: some View {
-        let field = TextField(String(localized: "Filter"), text: $column.filter)
-        return Group {
-            if let fill = chrome.gradientControlFill(for: gradientStyle, isFocused: filterFocused) {
-                field.textFieldStyle(.plain)
-                    .foregroundStyle(chrome.text)
-                    .padding(.horizontal, Theme.Space.s)
-                    .frame(height: 24)
-                    .background(fill, in: RoundedRectangle(cornerRadius: Theme.Radius.control))
-            } else {
-                field.textFieldStyle(.roundedBorder)
+        let fill = chrome.gradientControlFill(for: gradientStyle, isFocused: filterFocused)
+            ?? (filterFocused ? chrome.sidebarBackground : chrome.elevated)
+        return HStack(spacing: Theme.Space.xs) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(filterFocused ? chrome.accent : chrome.secondary)
+                .accessibilityHidden(true)
+            TextField(String(localized: "Filter"), text: $column.filter)
+                .textFieldStyle(.plain)
+                .font(.system(size: Theme.Toolbar.textSize))
+                .foregroundStyle(chrome.text)
+                .focused($filterFocused)
+            if !column.filter.isEmpty {
+                Button {
+                    column.filter = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(chrome.secondary)
+                }
+                .buttonStyle(FamilyPlainButtonStyle())
+                .accessibilityLabel(Text("Clear Search"))
             }
         }
-        .focused($filterFocused)
+        .padding(.horizontal, Theme.Space.s)
+        .frame(height: Theme.Control.compactHeight)
+        .background(fill, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+        .inputFocusRing(filterFocused)
         .background(FilePointerObserver {
             column.isFilterFocused = true
             workspace.focus(column)
@@ -111,11 +126,11 @@ struct FileColumnHeader<Endpoint: View>: View {
     private func toolbarButton(_ symbol: String, help: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 14))
+                .font(Theme.Toolbar.iconFont)
                 .frame(width: FileBrowserLayout.toolbarButtonSize, height: FileBrowserLayout.toolbarButtonSize)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(FamilyButtonStyle())
+        .buttonStyle(FlatActionStyle(chrome: chrome))
         .foregroundStyle(chrome.text)
         .opacity(enabled ? 1 : 0.3)
         .disabled(!enabled)
@@ -236,11 +251,11 @@ struct FileColumnView: View {
     private func toolbarButton(_ symbol: String, help: String, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 14))
+                .font(Theme.Toolbar.iconFont)
                 .frame(width: FileBrowserLayout.toolbarButtonSize, height: FileBrowserLayout.toolbarButtonSize)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(FamilyButtonStyle())
+        .buttonStyle(FlatActionStyle(chrome: chrome))
         .foregroundStyle(chrome.text)
         .opacity(enabled ? 1 : 0.3)
         .disabled(!enabled)

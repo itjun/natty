@@ -18,11 +18,17 @@ struct PinnedLocationsSidebar: View {
             HStack(spacing: 6) {
                 Text("Locations").font(Theme.Font.sidebarCategory)
                 Spacer(minLength: 0)
-                Button(action: chooseFolders) { Image(systemName: "plus").frame(width: 22, height: 24) }
-                    .help("Pin Folder").accessibilityLabel(Text("Pin Folder"))
-                    .accessibilityIdentifier("locations.add")
+                Button(action: chooseFolders) {
+                    Image(systemName: "plus")
+                        .font(Theme.Toolbar.iconFont)
+                        .frame(width: SidebarLayout.iconButtonSize, height: SidebarLayout.iconButtonSize)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(FlatActionStyle(chrome: chrome))
+                .help("Pin Folder").accessibilityLabel(Text("Pin Folder"))
+                .accessibilityIdentifier("locations.add")
             }
-            .buttonStyle(FamilyButtonStyle()).foregroundStyle(chrome.secondary)
+            .foregroundStyle(chrome.secondary)
             .padding(.horizontal, SidebarLayout.rowInset + SidebarLayout.contentInset)
             .padding(.top, SidebarLayout.sectionGap).padding(.bottom, Theme.Space.s)
             ScrollView(showsIndicators: false) {

@@ -111,6 +111,33 @@ extension NSView {
 extension View {
     // 原生输入框和按钮各自显示键盘焦点，避免外面再套一层描边。
     func familyFocusRing(_ focused: Bool) -> some View { self }
+
+    /// 透明圆角输入框的 macOS 规范焦点高亮环：贴合外层圆角容器，窗口失焦时自动隐藏。
+    func inputFocusRing(_ focused: Bool, cornerRadius: CGFloat = Theme.Radius.control) -> some View {
+        modifier(InputFocusRing(isFocused: focused, cornerRadius: cornerRadius))
+    }
+}
+
+private struct InputFocusRing: ViewModifier {
+    let isFocused: Bool
+    let cornerRadius: CGFloat
+    @Environment(\.windowChrome) private var chrome
+    @Environment(\.controlActiveState) private var controlActiveState
+
+    func body(content: Content) -> some View {
+        let active = isFocused && controlActiveState != .inactive
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content.overlay {
+            if active {
+                ZStack {
+                    shape.stroke(chrome.focus.opacity(0.45), lineWidth: 3)
+                    shape.strokeBorder(chrome.focus.opacity(0.85), lineWidth: 1)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+        }
+    }
 }
 
 /// 文件列表和快捷命令共用辅助级选中色。
