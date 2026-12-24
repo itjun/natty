@@ -125,11 +125,25 @@ enum FamilyAppearanceTests {
         settingsModel.showSettings()
         let settingsWindow = SettingsWindowController.shared.window!
         expect(settingsModel.showingSettings && settingsWindow !== settingsOwner
-               && settingsWindow.identifier == SettingsWindowController.windowID,
-               "settings opens in its own native window")
+               && settingsWindow.identifier == SettingsWindowController.windowID
+               && settingsWindow.parent === settingsOwner && settingsWindow.isMovable,
+               "settings opens in its own movable native window attached above the main window")
         expect(settingsOwner.isVisible && settingsOwner.frame == savedFrame,
                "opening settings leaves the main window visible and unchanged")
-        let mainIdentifiers = accessibilityElements(settingsOwner).compactMap {
+        let settingsOriginBeforeMove = settingsWindow.frame.origin
+        settingsWindow.setFrameOrigin(NSPoint(x: settingsOriginBeforeMove.x + 24, y: settingsOriginBeforeMove.y - 16))
+        expect(settingsWindow.frame.origin != settingsOriginBeforeMove && settingsOwner.frame == savedFrame,
+               "moving settings does not move the main window")
+        settingsWindow.setFrameOrigin(settingsOriginBeforeMove)
+        settingsOwner.makeKeyAndOrderFront(nil)
+        for _ in 0..<2 { drain() }
+        let orderedWindows = NSApp.orderedWindows
+        if let settingsIndex = orderedWindows.firstIndex(where: { $0 === settingsWindow }),
+           let ownerIndex = orderedWindows.firstIndex(where: { $0 === settingsOwner }) {
+            expect(settingsIndex < ownerIndex && settingsWindow.parent === settingsOwner,
+                   "activating the main window keeps settings ordered above it")
+        }
+        let mainIdentifiers = accessibilityElements(settingsOwner.contentView!).compactMap {
             accessibilityValue($0, "accessibilityIdentifier") as? String
         }
         expect(!mainIdentifiers.contains(where: { $0.hasPrefix("settings.") }),
@@ -194,12 +208,14 @@ enum FamilyAppearanceTests {
         expect(settingsOwner.isVisible && settingsOwner.frame == savedFrame,
                "resizing settings never resizes or hides the workspace: visible=\(settingsOwner.isVisible), before=\(savedFrame), after=\(settingsOwner.frame)")
         settingsModel.dismissSettings()
-        expect(!settingsModel.showingSettings && state.section == .files && state.presentation == savedPresentation,
-               "closing settings preserves the files workspace")
+        expect(!settingsModel.showingSettings && settingsWindow.parent == nil
+               && state.section == .files && state.presentation == savedPresentation,
+               "closing settings detaches it and preserves the files workspace")
         expect(settingsOwner.frame == savedFrame, "settings does not resize the main window")
         settingsModel.showSettings()
-        expect(settingsModel.showingSettings && SettingsWindowController.shared.window === settingsWindow,
-               "settings reopens the retained window")
+        expect(settingsModel.showingSettings && SettingsWindowController.shared.window === settingsWindow
+               && settingsWindow.parent === settingsOwner,
+               "settings reopens the retained window above the main window")
         let reopenedIdentifiers = accessibilityElements(settingsWindow).compactMap {
             accessibilityValue($0, "accessibilityIdentifier") as? String
         }

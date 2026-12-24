@@ -576,15 +576,47 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     func show(model: AppModel) {
         self.model = model
-        if NSApp.keyWindow?.identifier == MainWindowManager.windowID { owner = NSApp.keyWindow }
-        if owner == nil { owner = MainWindowManager.shared.window(for: model.mainWindow) }
+        let activeMain = NSApp.keyWindow?.identifier == MainWindowManager.windowID ? NSApp.keyWindow : nil
+        owner = activeMain ?? MainWindowManager.shared.window(for: model.mainWindow) ?? owner
         let settings = window ?? makeWindow(model: model)
         let isOpening = !settings.isVisible
         window = settings
-        MainWindowManager.bringToActiveSpace(settings)
+        present(settings)
         if isOpening {
             // 打开时不自动聚焦首个分类；用户按 Tab 后再显示键盘焦点。
             settings.makeFirstResponder(nil)
+        }
+    }
+
+    func attachIfVisible(to mainWindow: NSWindow) {
+        owner = mainWindow
+        guard let settings = window, settings.isVisible else { return }
+        attach(settings, to: mainWindow)
+    }
+
+    func detach(from mainWindow: NSWindow) {
+        guard let settings = window, settings.parent === mainWindow else { return }
+        mainWindow.removeChildWindow(settings)
+    }
+
+    private func present(_ settings: NSWindow) {
+        if let owner, owner.isVisible, !owner.isMiniaturized {
+            attach(settings, to: owner)
+            NSApp.unhide(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            settings.makeKeyAndOrderFront(nil)
+        } else {
+            settings.parent?.removeChildWindow(settings)
+            MainWindowManager.bringToActiveSpace(settings)
+        }
+    }
+
+    private func attach(_ settings: NSWindow, to parent: NSWindow) {
+        guard settings !== parent, parent.isVisible, !parent.isMiniaturized else { return }
+        if settings.parent !== parent {
+            settings.parent?.removeChildWindow(settings)
+            settings.collectionBehavior.remove(.moveToActiveSpace)
+            parent.addChildWindow(settings, ordered: .above)
         }
     }
 
@@ -599,10 +631,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         settings.titleVisibility = .hidden
         settings.titlebarSeparatorStyle = .none
         settings.tabbingMode = .disallowed
-        settings.collectionBehavior.insert(.fullScreenNone)
+        settings.collectionBehavior.formUnion([.fullScreenAuxiliary, .fullScreenDisallowsTiling, .auxiliary])
         settings.standardWindowButton(.zoomButton)?.isEnabled = false
         settings.standardWindowButton(.zoomButton)?.isHidden = true
         settings.standardWindowButton(.miniaturizeButton)?.isHidden = true
+        settings.isMovable = true
         settings.isRestorable = false
         settings.isReleasedWhenClosed = false
         settings.delegate = self
@@ -621,6 +654,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        if let settings = notification.object as? NSWindow {
+            settings.parent?.removeChildWindow(settings)
+        }
         ShortcutRecorder.shared.stop()
         guard model?.isQuitting != true, let owner, owner.isVisible else { return }
         owner.makeKeyAndOrderFront(nil)

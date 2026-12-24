@@ -388,6 +388,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static func toggleFullScreenOfKeyWindow() -> Bool {
         guard let window = NSApp.keyWindow,
               window.sheetParent == nil,
+              window.identifier != SettingsWindowController.windowID,
               !window.collectionBehavior.contains(.fullScreenNone) else { return false }
         window.toggleFullScreen(nil)
         return true

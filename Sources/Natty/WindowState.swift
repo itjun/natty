@@ -233,6 +233,9 @@ final class MainWindowManager: NSObject, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         window.orderFrontRegardless()
         window.makeKeyAndOrderFront(nil)
+        if window.identifier == windowID {
+            SettingsWindowController.shared.attachIfVisible(to: window)
+        }
     }
 
     func close(_ state: WindowState) {
@@ -273,20 +276,43 @@ final class MainWindowManager: NSObject, NSWindowDelegate {
         guard let model, !model.isQuitting, let state = state(for: sender) else { return true }
         state.frame = sender.frame
         closedWindowIDs.insert(state.id)
+        SettingsWindowController.shared.detach(from: sender)
         sender.orderOut(nil)
         model.persistSession()
         return false
     }
 
+    func windowWillMiniaturize(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        SettingsWindowController.shared.detach(from: window)
+    }
+
+    func windowDidDeminiaturize(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        SettingsWindowController.shared.attachIfVisible(to: window)
+    }
+
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        SettingsWindowController.shared.attachIfVisible(to: window)
+    }
+
+    func windowDidExitFullScreen(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow else { return }
+        SettingsWindowController.shared.attachIfVisible(to: window)
+    }
+
     func windowDidBecomeKey(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, let state = state(for: window) else { return }
         Self.disableNativeWindowTabs()
+        SettingsWindowController.shared.attachIfVisible(to: window)
         model?.windowBecameKey(state)
     }
 
     /// Only reached while quitting; the snapshot saved here comes back at next launch.
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow else { return }
+        SettingsWindowController.shared.detach(from: window)
         guard let entry = windows.first(where: { $0.value === window }) else { return }
         windows[entry.key] = nil
         guard let model, let state = model.window(for: entry.key) else { return }
