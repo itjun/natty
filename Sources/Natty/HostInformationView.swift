@@ -152,8 +152,9 @@ private struct SSHDiagnosticsSection: View {
                 CommandInfoRow(title: "Reconnect Attempts", value: String(tab.reconnectAttempts))
                 ForEach(events) { event in
                     Text(verbatim: event.line).textSelection(.enabled).monospacedDigit()
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Text("Up to 20 recent events. History stays on this Mac for up to 7 days and excludes commands and terminal text.")
+                Text("Shows the last 20 events, including interface names. History stays on this Mac for up to 7 days and excludes addresses, usernames, commands and terminal text.")
                     .foregroundStyle(.secondary)
                 Button(copied ? String(localized: "Copied") : String(localized: "Copy Diagnostics")) {
                     NSPasteboard.general.clearContents()

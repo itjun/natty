@@ -5,6 +5,7 @@ import AppKit
     @MainActor static func main() {
         policyAndFailureClassification()
         TerminalReconnectTests.sharedConnectionFailures()
+        TerminalReconnectTests.diagnosticHistory()
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let model = AppModel()
@@ -71,6 +72,19 @@ import AppKit
         expect(!model.tabs.first!.canRunCommands, "认证期间不能提交命令")
         model.sshConnections.receive(.shell, for: retrySession)
         let coordinator = model.sshConnections
+        let base = NetworkRecoveryMonitor.State(isAvailable: true, configuration: ["en0"],
+                                                primaryInterfaces: ["en0"], interfaces: ["en0"])
+        coordinator.networkChanged(base)
+        var vpn = base
+        vpn.configuration.append("State:/Network/Interface/utun7/IPv4/Addresses=192.0.2.1")
+        vpn.interfaces.append("utun7")
+        let count = coordinator.diagnostics.entries.count
+        coordinator.networkChanged(vpn)
+        coordinator.networkChanged(vpn)
+        let change = coordinator.diagnostics.entries.last
+        expect(coordinator.diagnostics.entries.count == count + 1 && change?.event == .networkChanged &&
+               change?.line.contains("+utun7") == true, "默认出口不变时也应只记录一次分流 VPN 接口新增")
+        expect(model.tabs.first!.sessionID == retrySession && !model.tabs.first!.exited, "接口通知不打断健康会话")
         coordinator.networkChanged(.init(isAvailable: false, configuration: []))
         expect(!model.tabs.first!.exited && model.tabs.first!.sessionID == retrySession, "离线通知不得关闭仍在运行的 SSH")
         coordinator.receive(.failure(.timeout, signal: nil), for: retrySession)
@@ -209,22 +223,61 @@ import AppKit
         expect(login.failure == .hostKey, "共享连接关闭不能掩盖主机密钥异常")
     }
 
+    @MainActor static func diagnosticHistory() {
+        let suite = "Natty.SSHDiagnostics." + UUID().uuidString
+        let storage = UserDefaults(suiteName: suite)!
+        defer { storage.removePersistentDomain(forName: suite) }
+        let tab = UUID()
+        let old = #"[{"id":"\#(UUID())","tab":"\#(tab)","time":\#(Date().timeIntervalSinceReferenceDate),"event":"started"}]"#
+        storage.set(Data(old.utf8), forKey: "ssh.connectionHistory")
+        let log = SSHConnectionDiagnostics(storage: storage)
+        expect(log.entries.first?.event == .started && log.entries.first?.path == nil, "旧诊断没有路径字段也应保留")
+        log.recordRoute(tab, .direct("en0"), previous: nil)
+        log.recordRoute(tab, .direct("en0"), previous: .direct("en0"))
+        log.recordRoute(tab, .tunnel("utun7"), previous: .direct("en0"))
+        expect(log.entries.map(\.event) == [.started, .routeObserved, .routeChanged], "首次路由、重复通知与切换应区分")
+        expect(log.entries.last?.line.contains("en0 → VPN utun7") == true, "诊断显示目标路由切换前后的接口")
+        let network = NetworkRecoveryMonitor.State(isAvailable: true, configuration: ["Router=192.0.2.1"],
+                                                  primaryInterfaces: ["en0"], interfaces: ["en0", "alice@demo"])
+        log.record(tab, .networkChanged, path: .init(network: network), previousPath: .offline)
+        log.recordRoute(tab, .direct("alice@demo"), previous: .tunnel("utun7"))
+        log.record(tab, .interrupted, failure: .sharedConnectionClosed, exit: 255, path: .init(route: .tunnel("utun7")))
+        log.save()
+        let saved = String(decoding: storage.data(forKey: "ssh.connectionHistory")!, as: UTF8.self)
+        let restored = SSHConnectionDiagnostics(storage: storage)
+        let copied = restored.entries.map(\.line).joined(separator: "\n")
+        expect(restored.entries.count == log.entries.count && restored.entries.last?.failure == .sharedConnectionClosed &&
+               copied.contains("en0 → VPN utun7"), "诊断保存后仍能复制故障类型与路由变化")
+        for field in ["192.0.2.1", "alice@demo", "Router="] {
+            expect(!saved.contains(field) && !copied.contains(field), "网络配置和非接口文本不得写入或复制")
+        }
+    }
+
     @MainActor static func monitorTransitions() {
         var recoveries = 0
+        var routeChanges = 0
         let monitor = NetworkRecoveryMonitor { recoveries += 1 }
+        monitor.onRouteChange = { routeChanges += 1 }
         let home = NetworkRecoveryMonitor.State(isAvailable: true, configuration: ["utun5", "en0=home"])
         let office = NetworkRecoveryMonitor.State(isAvailable: true, configuration: ["utun5", "en0=office"])
         monitor.receive(home)
+        monitor.receiveRouteChange()
         monitor.receive(office)
+        monitor.receiveRouteChange()
         monitor.receive(office)
         wait(until: { recoveries == 1 }, seconds: 3)
+        expect(routeChanges == 0, "接口恢复时已统一检查路由，不再额外触发诊断查询")
         monitor.receive(office)
+        monitor.receiveRouteChange()
+        monitor.receiveRouteChange()
         run(for: 2.2)
+        expect(routeChanges == 1, "单独推送的路由变化合并后只刷新一次诊断")
         expect(recoveries == 1, "相同网络重复通知不能重复恢复")
         monitor.receive(home)
         monitor.receive(.init(isAvailable: false, configuration: []))
+        monitor.receiveRouteChange()
         run(for: 2.2)
-        expect(recoveries == 1, "网络再次断开应取消待执行的恢复")
+        expect(recoveries == 1 && routeChanges == 1, "网络再次断开应取消待执行的恢复和路由刷新")
         monitor.receive(office)
         wait(until: { recoveries == 2 }, seconds: 3)
         var transient: NetworkRecoveryMonitor? = NetworkRecoveryMonitor { recoveries += 100 }

@@ -273,6 +273,22 @@
         }
       }
     },
+    "Default interface": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default interface"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "系统默认接口"
+          }
+        }
+      }
+    },
     "Default SSH route": {
       "localizations": {
         "en": {
@@ -365,6 +381,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "允许连续无响应次数"
+          }
+        }
+      }
+    },
+    "Network available": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Network available"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网络可用"
           }
         }
       }
@@ -721,6 +753,22 @@
         }
       }
     },
+    "Shows the last 20 events, including interface names. History stays on this Mac for up to 7 days and excludes addresses, usernames, commands and terminal text.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows the last 20 events, including interface names. History stays on this Mac for up to 7 days and excludes addresses, usernames, commands and terminal text."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示最近 20 条记录，包含网络接口名。记录仅在本机保留最多 7 天，不含地址、账号、命令和终端正文。"
+          }
+        }
+      }
+    },
     "SSH": {
       "localizations": {
         "en": {
@@ -781,6 +829,38 @@
           "stringUnit": {
             "state": "translated",
             "value": "SSH 进程中断"
+          }
+        }
+      }
+    },
+    "SSH route": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH route"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 路由"
+          }
+        }
+      }
+    },
+    "SSH route changed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH route changed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 路由已切换"
           }
         }
       }
@@ -893,22 +973,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "未知 SSH 错误"
-          }
-        }
-      }
-    },
-    "Up to 20 recent events. History stays on this Mac for up to 7 days and excludes commands and terminal text.": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Up to 20 recent events. History stays on this Mac for up to 7 days and excludes commands and terminal text."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "显示最近 20 条记录，仅在本机保留最多 7 天，不含命令和终端正文。"
           }
         }
       }

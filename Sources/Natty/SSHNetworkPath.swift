@@ -2,7 +2,7 @@ import Foundation
 import Darwin
 
 enum SSHNetworkPath {
-    enum Route: Equatable {
+    enum Route: Equatable, Codable {
         case unknown, unreachable, direct(String), tunnel(String)
         var isTunnel: Bool { if case .tunnel = self { return true }; return false }
         var title: String {

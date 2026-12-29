@@ -14,6 +14,8 @@ final class SSHConnectionCoordinator {
     private final class Entry {
         var address: String?
         var hostName: String?
+        // 路由通知只更新诊断。调度仍依据连接启动、网络恢复和唤醒时的检查。
+        var observedRoute: SSHNetworkPath.Route?
         var route = SSHNetworkPath.Route.unknown
         var usedTunnel = false
         var isCustomCommand = false
@@ -29,11 +31,15 @@ final class SSHConnectionCoordinator {
         var stability: Task<Void, Never>?
         var verification: Task<Void, Never>?
         var routeCheck: Task<Void, Never>?
+        func cancelRouteCheck() {
+            routeCheck?.cancel()
+            routeCheck = nil
+        }
         func invalidate() {
             revision = UUID()
             stability?.cancel()
             verification?.cancel()
-            routeCheck?.cancel()
+            cancelRouteCheck()
             due = nil
             isInFlight = false
         }
@@ -83,7 +89,19 @@ final class SSHConnectionCoordinator {
         return item
     }
 
-    func route(for id: UUID) -> SSHNetworkPath.Route { entries[id]?.route ?? .unknown }
+    func route(for id: UUID) -> SSHNetworkPath.Route { entries[id]?.observedRoute ?? .unknown }
+
+    private func recordRoute(_ route: SSHNetworkPath.Route, for id: UUID, item: Entry) {
+        let previous = item.observedRoute
+        item.observedRoute = route
+        diagnostics.recordRoute(id, route, previous: previous)
+    }
+
+    private func diagnosticPath(for item: Entry) -> SSHDiagnostic.Path? {
+        if network?.isAvailable == false { return .offline }
+        if !settling, let route = item.observedRoute, route != .unknown { return SSHDiagnostic.Path(route: route) }
+        return network.map { SSHDiagnostic.Path(network: $0) }
+    }
 
     func requiresVPN(_ id: UUID) -> Bool { entries[id]?.usedTunnel == true }
 
@@ -103,7 +121,7 @@ final class SSHConnectionCoordinator {
         item.isManual = false
         item.failure = .helper
         model?.setSSH(id, .requiresAttention(.helper))
-        diagnostics.record(id, .paused, failure: .helper)
+        diagnostics.record(id, .paused, failure: .helper, path: diagnosticPath(for: item))
         pump()
     }
 
@@ -147,20 +165,21 @@ final class SSHConnectionCoordinator {
                 item.verification?.cancel()
                 model.setSSH(id, .reattaching)
             } else if tab.connectionNotice == nil { model.setSSH(id, .connecting(0)) }
-            diagnostics.record(id, .started, attempt: tab.reconnectAttempts)
+            diagnostics.record(id, .started, attempt: tab.reconnectAttempts, path: diagnosticPath(for: item))
         case .configured(let config):
             item.isCustomCommand = config.hasRemoteCommand
             item.hostName = config.hostName
             let address = SSHNetworkPath.address(for: config)
             if address != item.address {
-                item.routeCheck?.cancel()
+                item.cancelRouteCheck()
                 item.route = .unknown
+                item.observedRoute = nil
                 item.address = address
             }
             if tab.launchIntent == .new || tab.launchIntent == .manualReconnect { refreshRoute(id) }
         case .ready(let attached):
             if attached {
-                diagnostics.record(id, .attached)
+                diagnostics.record(id, .attached, path: diagnosticPath(for: item))
                 if tab.connectionNotice == .reattaching || tab.connectionNotice == .connecting(tab.reconnectAttempts) {
                     model.setSSH(id, .interactive)
                 }
@@ -203,13 +222,14 @@ final class SSHConnectionCoordinator {
         let item = entry(tab.id)
         let revision = item.revision
         let pathRevision = networkRevision
-        item.routeCheck?.cancel()
+        item.cancelRouteCheck()
         if let address = item.address {
             let route = await SSHNetworkPath.lookup(address)
             guard !Task.isCancelled, entries[tab.id] === item, item.revision == revision,
                   !model.isQuitting, model.tab(forSession: session)?.exited == false else { return false }
             if networkRevision == pathRevision {
                 item.route = route
+                recordRoute(route, for: tab.id, item: item)
                 if route.isTunnel && !item.usedTunnel {
                     item.usedTunnel = true
                     model.persistSession()
@@ -242,7 +262,9 @@ final class SSHConnectionCoordinator {
         item.isManual = false
         model.setSSH(id, recovered ? .recovered : .connected)
         if recovered {
-            diagnostics.record(id, .recovered, attempt: tab.reconnectAttempts, elapsed: item.since.map { max(0, Int(-$0.timeIntervalSinceNow)) })
+            diagnostics.record(id, .recovered, attempt: tab.reconnectAttempts,
+                               elapsed: item.since.map { max(0, Int(-$0.timeIntervalSinceNow)) },
+                               path: diagnosticPath(for: item))
             announce(id)
         }
         let revision = item.revision
@@ -278,7 +300,7 @@ final class SSHConnectionCoordinator {
         if item.since == nil || item.recoveryPending { item.since = Date() }
         item.recoveryPending = false
         diagnostics.record(id, .interrupted, failure: item.failure, exit: code, signal: item.signal,
-                           attempt: tab.reconnectAttempts, elapsed: max(0, Int(lived)))
+                           attempt: tab.reconnectAttempts, elapsed: max(0, Int(lived)), path: diagnosticPath(for: item))
         announce(id)
         schedule(id, attempts: attempts)
         pump()
@@ -293,7 +315,7 @@ final class SSHConnectionCoordinator {
         }
         guard SSHConnectionSettings.automatic else {
             item.isPausedBySettings = true
-            diagnostics.record(id, .paused, attempt: attempts)
+            diagnostics.record(id, .paused, attempt: attempts, path: diagnosticPath(for: item))
             model.setSSH(id, .failed(attempts))
             return
         }
@@ -303,7 +325,7 @@ final class SSHConnectionCoordinator {
         }
         if item.lacksRoute {
             guard -(item.since?.timeIntervalSinceNow ?? 0) < SSHReconnectPolicy.limit else {
-                diagnostics.record(id, .failed, failure: .route, attempt: attempts)
+                diagnostics.record(id, .failed, failure: .route, attempt: attempts, path: diagnosticPath(for: item))
                 model.setSSH(id, .failed(attempts))
                 return
             }
@@ -314,7 +336,7 @@ final class SSHConnectionCoordinator {
         }
         guard let delay = SSHReconnectPolicy.delay(after: attempts, age: -(item.since?.timeIntervalSinceNow ?? 0),
                                                     failure: item.failure) else {
-            diagnostics.record(id, .failed, failure: item.failure, attempt: attempts)
+            diagnostics.record(id, .failed, failure: item.failure, attempt: attempts, path: diagnosticPath(for: item))
             model.setSSH(id, .failed(attempts))
             return
         }
@@ -338,7 +360,7 @@ final class SSHConnectionCoordinator {
         pendingRecovery.remove(id)
         model.setSSH(id, .disconnected)
         if !tab.exited { SSHTerminalRegistry.cancelConnectionAttempt(tab.sessionID) }
-        diagnostics.record(id, .stopped)
+        diagnostics.record(id, .stopped, path: diagnosticPath(for: item))
         pump()
     }
 
@@ -386,7 +408,8 @@ final class SSHConnectionCoordinator {
             if !item.isManual && (!SSHConnectionSettings.automatic || settling || network?.isAvailable == false) { continue }
             if !item.isManual, let since = item.since, -since.timeIntervalSinceNow >= SSHReconnectPolicy.limit {
                 item.due = nil
-                diagnostics.record(tab.id, .failed, failure: item.failure, attempt: tab.reconnectAttempts)
+                diagnostics.record(tab.id, .failed, failure: item.failure, attempt: tab.reconnectAttempts,
+                                   path: diagnosticPath(for: item))
                 model.setSSH(tab.id, .failed(tab.reconnectAttempts))
                 continue
             }
@@ -416,7 +439,7 @@ final class SSHConnectionCoordinator {
                 item.isInFlight = true
                 item.revision = UUID()
                 let count = item.isManual ? 0 : first.tab.reconnectAttempts + 1
-                diagnostics.record(id, .retry, attempt: count)
+                diagnostics.record(id, .retry, attempt: count, path: diagnosticPath(for: item))
                 nextStart = now.addingTimeInterval(Double.random(in: 0.2...0.5))
                 let intent: TerminalLaunchIntent = item.isManual ? .manualReconnect : .automaticRetry
                 model.launchSSHRetry(id, count: count, intent: intent)
@@ -448,11 +471,14 @@ final class SSHConnectionCoordinator {
         let baseChanged = previous?.isAvailable != state.isAvailable || keys.contains {
             !$0.contains("utun") && !$0.contains("ipsec") && !$0.contains("ppp")
         }
+        let previousPath = previous.map { SSHDiagnostic.Path(network: $0) }
+        let path = SSHDiagnostic.Path(network: state)
         for tab in model.tabs where tab.hasTerminal && !tab.isLocal {
             let item = entry(tab.id)
-            if previous != nil && baseChanged {
-                pendingRecovery.insert(tab.id)
-                diagnostics.record(tab.id, .networkChanged)
+            if previous != nil && baseChanged { pendingRecovery.insert(tab.id) }
+            // VPN 接口增减也要记录，但不因此重置其他会话的重试次数。
+            if let previousPath, baseChanged || previousPath != path {
+                diagnostics.record(tab.id, .networkChanged, path: path, previousPath: previousPath)
             }
             guard !state.isAvailable else { continue }
             if tab.exited && tab.reconnecting && !item.isManual {
@@ -463,6 +489,26 @@ final class SSHConnectionCoordinator {
             }
         }
         pump()
+    }
+
+    // 单独的路由通知只更新诊断。同一目标共享一次查询，已有恢复检查的标签不受影响。
+    func observeRoutes() {
+        guard model?.isQuitting == false, network?.isAvailable == true, !settling else { return }
+        let revision = networkRevision
+        var lookups = [String: Task<SSHNetworkPath.Route, Never>]()
+        for (id, item) in entries {
+            guard let address = item.address, item.routeCheck == nil else { continue }
+            let lookup = lookups[address] ?? Task { await SSHNetworkPath.lookup(address) }
+            lookups[address] = lookup
+            item.routeCheck = Task { [weak self, weak item] in
+                let route = await lookup.value
+                guard !Task.isCancelled, let self, let item else { return }
+                item.routeCheck = nil
+                guard self.networkRevision == revision, self.entries[id] === item,
+                      item.address == address, self.model?.isQuitting == false else { return }
+                self.recordRoute(route, for: id, item: item)
+            }
+        }
     }
 
     func refreshRoutesAfterWake() {
@@ -486,14 +532,20 @@ final class SSHConnectionCoordinator {
 
     private func refreshRoute(_ id: UUID, resume: Bool = false, networkChanged: Bool = false) {
         guard let item = entries[id], let address = item.address else { return }
-        item.routeCheck?.cancel()
+        item.cancelRouteCheck()
+        let pathRevision = networkRevision
         let wasWaiting = model?.tabs.first(where: { $0.id == id })?.reconnecting == true
         // 新通知覆盖进行中的查询时，保留前一次查询承担的恢复任务。
         let needsResume = resume || (wasWaiting && item.due == nil)
         if needsResume && !item.isManual { item.due = nil }
         item.routeCheck = Task { [weak self, weak item] in
             let route = await SSHNetworkPath.lookup(address)
-            guard !Task.isCancelled, let self, let item, self.entries[id] === item else { return }
+            guard !Task.isCancelled, let self, let item, self.entries[id] === item,
+                  item.address == address, self.model?.isQuitting == false else { return }
+            item.routeCheck = nil
+            // 网络切换后由新一轮恢复查询接管，旧结果不能写回。
+            if pathRevision != self.networkRevision && (self.settling || self.network?.isAvailable == false) { return }
+            self.recordRoute(route, for: id, item: item)
             let previous = item.route
             let wasBlocked = item.lacksRoute
             let changed = previous != route

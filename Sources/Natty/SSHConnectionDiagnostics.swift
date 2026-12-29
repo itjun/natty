@@ -1,21 +1,72 @@
 import Foundation
 
-/// 仅保存标签 UUID、时间、固定事件类别及数值。禁止传入主机、路径、命令和终端文本。
+/// 只保存标签 UUID、时间、固定类别、数值和系统接口名。禁止保存地址、账号、命令和终端文本。
 struct SSHDiagnostic: Codable, Identifiable {
     enum Event: String, Codable {
-        case started, attached, interrupted, networkChanged, retry, paused, recovered, failed, stopped
+        case started, attached, interrupted, networkChanged, routeObserved, routeChanged
+        case retry, paused, recovered, failed, stopped
         var title: String {
             switch self {
             case .started: String(localized: "Connecting…")
             case .attached: String(localized: "Reattached to terminal host")
             case .interrupted: String(localized: "SSH connection interrupted")
             case .networkChanged: String(localized: "Network path changed")
+            case .routeObserved: String(localized: "SSH route")
+            case .routeChanged: String(localized: "SSH route changed")
             case .retry: String(localized: "Reconnecting…")
             case .paused: String(localized: "Automatic reconnect paused")
             case .recovered: String(localized: "Reconnected")
             case .failed: String(localized: "Connection closed")
             case .stopped: String(localized: "Reconnect cancelled")
             }
+        }
+    }
+
+    // 系统默认接口与目标地址的路由分开记录。分流 VPN 可以只改变后者。
+    enum Path: Codable, Equatable {
+        case system(primary: [String], interfaces: [String])
+        case offline
+        case route(SSHNetworkPath.Route)
+
+        private static func isInterfaceName(_ name: String) -> Bool {
+            name.utf8.count < 16 && name.range(
+                of: #"^(en|utun|tun|tap|ppp|ipsec|bridge|bond|vlan|awdl|llw|anpi|ap|lo|gif|stf|vnic|p2p|vmnet)[0-9]+\z"#,
+                options: .regularExpression) != nil
+        }
+
+        init(network: NetworkRecoveryMonitor.State) {
+            guard network.isAvailable else { self = .offline; return }
+            self = .system(primary: network.primaryInterfaces.filter(Path.isInterfaceName),
+                           interfaces: network.interfaces.filter(Path.isInterfaceName))
+        }
+
+        init(route: SSHNetworkPath.Route) {
+            switch route {
+            case .direct(let name), .tunnel(let name):
+                self = .route(Path.isInterfaceName(name) ? route : .unknown)
+            case .unknown, .unreachable: self = .route(route)
+            }
+        }
+
+        var title: String {
+            switch self {
+            case .system(let primary, _):
+                primary.isEmpty ? String(localized: "Network available")
+                    : String(localized: "Default interface") + " " + primary.joined(separator: ", ")
+            case .offline: String(localized: "Network unavailable")
+            case .route(.unknown): String(localized: "Unknown")
+            case .route(let route): route.title
+            }
+        }
+
+        func change(from previous: Path?) -> String {
+            guard let previous else { return title }
+            var parts = [previous.title == title ? title : previous.title + " → " + title]
+            if case .system(_, let before) = previous, case .system(_, let after) = self {
+                parts += before.filter { !after.contains($0) }.map { "−" + $0 }
+                parts += after.filter { !before.contains($0) }.map { "+" + $0 }
+            }
+            return parts.joined(separator: "  ")
         }
     }
     let id: UUID
@@ -27,6 +78,8 @@ struct SSHDiagnostic: Codable, Identifiable {
     let signal: Int32?
     let attempt: Int?
     let elapsed: Int?
+    let path: Path?
+    let previousPath: Path?
     var line: String {
         var parts = [time.formatted(date: .abbreviated, time: .standard)]
         if event == .interrupted, let failure, failure.isSharedConnectionClosed || failure == .reset {
@@ -39,6 +92,13 @@ struct SSHDiagnostic: Codable, Identifiable {
         if let signal { parts.append("signal \(signal)") }
         if let attempt, attempt > 0 { parts.append("#\(attempt)") }
         if let elapsed { parts.append("\(elapsed) s") }
+        if let path {
+            if case .route = path, event != .routeObserved && event != .routeChanged {
+                parts.append(String(localized: "SSH route") + " " + path.title)
+            } else {
+                parts.append(path.change(from: previousPath))
+            }
+        }
         return parts.joined(separator: "  ")
     }
 }
@@ -62,10 +122,20 @@ final class SSHConnectionDiagnostics: ObservableObject {
         if entries.count != saved.count { save() }
     }
 
+    func recordRoute(_ tab: UUID, _ route: SSHNetworkPath.Route, previous: SSHNetworkPath.Route?) {
+        let path = SSHDiagnostic.Path(route: route)
+        let previousPath = previous.map { SSHDiagnostic.Path(route: $0) }
+        guard path != previousPath else { return }
+        let isChange = previousPath != nil && previousPath != .route(.unknown) && path != .route(.unknown)
+        record(tab, isChange ? .routeChanged : .routeObserved, path: path, previousPath: previousPath)
+    }
+
     func record(_ tab: UUID, _ event: SSHDiagnostic.Event, failure: SSHFailure? = nil,
-                exit: Int32? = nil, signal: Int32? = nil, attempt: Int? = nil, elapsed: Int? = nil) {
+                exit: Int32? = nil, signal: Int32? = nil, attempt: Int? = nil, elapsed: Int? = nil,
+                path: SSHDiagnostic.Path? = nil, previousPath: SSHDiagnostic.Path? = nil) {
         let entry = SSHDiagnostic(id: UUID(), tab: tab, time: Date(), event: event, failure: failure,
-                                  exit: exit, signal: signal, attempt: attempt, elapsed: elapsed)
+                                  exit: exit, signal: signal, attempt: attempt, elapsed: elapsed,
+                                  path: path, previousPath: previousPath)
         entries = Self.retained(entries + [entry])
         guard pendingSave == nil else { return }
         pendingSave = Task { [weak self] in

@@ -1293,6 +1293,7 @@ final class AppModel: ObservableObject {
         if networkRecoveryMonitor == nil {
             let monitor = NetworkRecoveryMonitor { [weak self] in self?.sshConnections.recovered() }
             monitor.onChange = { [weak self] state in self?.sshConnections.networkChanged(state) }
+            monitor.onRouteChange = { [weak self] in self?.sshConnections.observeRoutes() }
             networkRecoveryMonitor = monitor
             monitor.start()
         }
