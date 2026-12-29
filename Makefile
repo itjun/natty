@@ -80,6 +80,7 @@ XCODEBUILD_FLAGS = -project Natty.xcodeproj -scheme Natty -configuration Debug \
 	COMPILER_INDEX_STORE_ENABLE=NO -skipPackagePluginValidation
 
 build: gen
+	python3 build.py --check-build
 	./scripts/build-libghostty.sh
 	# Wipe Natty products so every make build is a full recompile, not an incremental skip.
 	rm -rf "$(DERIVED_DATA)/Build/Products/Debug/$(APP_BUNDLE)" \

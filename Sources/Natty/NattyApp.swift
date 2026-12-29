@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// `AppModel` reads saved settings, so old defaults must be copied over first.
     override init() {
+        InstallationHandoff.runClientIfRequested()
         CommandLineLaunch.handOffIfAnotherInstanceRuns()
         LaunchSignpost.begin()
         LegacyDefaultsMigration.runIfNeeded()
@@ -62,10 +63,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func receiveHandedOffRunRequest(_ notification: Notification) {
         guard let id = notification.userInfo?[CommandLineLaunch.ticketKey] as? String,
-              let ticket = CommandLineLaunch.takeTicket(id: id),
+              let ticket: HandOffTicket = CommandLineLaunch.takeTicket(id: id),
               let url = URL(string: ticket.url),
               let request = ExternalOpen.runRequest(from: url) else { return }
         model.openRunRequest(request)
+    }
+
+    @objc private func receiveInstallationRequest(_ notification: Notification) {
+        guard !isTerminationPending, model.isReadyForInstallation,
+              let id = notification.userInfo?[CommandLineLaunch.ticketKey] as? String,
+              let request: InstallationHandoff.Request = CommandLineLaunch.takeTicket(id: id),
+              request.target == getpid() else { return }
+        let tabs = model.tabs.filter(\.hasTerminal)
+        Task { @MainActor in
+            guard let receipt = await InstallationHandoff.snapshot(tabs: tabs) else { return }
+            let ids = tabs.map(\.sessionID)
+            // terminate 会进入 AppKit 的嵌套事件循环，必须先交回主队列，让异步退出准备能执行。
+            RunLoop.main.perform { [self] in
+                MainActor.assumeIsolated {
+                    guard !isTerminationPending, model.isReadyForInstallation,
+                          ids == model.tabs.filter(\.hasTerminal).map(\.sessionID),
+                          CommandLineLaunch.runsThisExecutable(pid: request.pid),
+                          InstallationHandoff.reply(to: id, request: request, receipt: receipt) else { return }
+                    if request.action == .prepare {
+                        model.isQuittingForInstallation = true
+                        NSApp.terminate(nil)
+                    }
+                }
+            }
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -104,6 +130,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             name: CommandLineLaunch.handOffNotification,
             object: nil,
             suspensionBehavior: .deliverImmediately
+        )
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(receiveInstallationRequest(_:)),
+            name: InstallationHandoff.notification, object: String(getpid()), suspensionBehavior: .deliverImmediately
         )
         if let request = CommandLineLaunch.request {
             model.openRunRequest(request)
@@ -444,6 +474,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Quitting closes every window; mark it first so those closes keep the terminals in the snapshot.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !isTerminationPending else { return .terminateLater }
+        // 兼容旧安装器。脚本字典还没加载时，AppKit 直接处理 quit，必须在事件仍有效时读 tsKP。
+        if let event = NSAppleEventManager.shared().currentAppleEvent,
+           event.eventClass == kCoreEventClass, event.eventID == kAEQuitApplication,
+           event.paramDescriptor(forKeyword: 0x74734B50)?.booleanValue == true {
+            model.isQuittingForInstallation = true
+        }
         isTerminationPending = true
         Task { @MainActor in
             do {
@@ -572,7 +608,7 @@ enum CommandLineLaunch {
     }
 
     /// The folder is 0700 and the file 0600, named with a fresh UUID.
-    private static func writeTicket(_ ticket: HandOffTicket) -> URL? {
+    static func writeTicket(_ ticket: some CommandLineTicket) -> URL? {
         let manager = FileManager.default
         let directory = CommandLineLaunch.handOffDirectory
         do {
@@ -591,7 +627,7 @@ enum CommandLineLaunch {
 
     /// The ticket named `id`, if it passes every check. It is removed either way, but only after the
     /// sender's pid was checked: the sender stays alive until the file is gone.
-    static func takeTicket(id: String) -> HandOffTicket? {
+    static func takeTicket<T: CommandLineTicket>(id: String) -> T? {
         guard let uuid = UUID(uuidString: id) else { return nil }
         let directory = CommandLineLaunch.handOffDirectory.path
         var folder = stat()
@@ -615,12 +651,12 @@ enum CommandLineLaunch {
         )
         guard acceptable,
               let data = FileManager.default.contents(atPath: path),
-              let ticket = try? JSONDecoder().decode(HandOffTicket.self, from: data),
+              let ticket = try? JSONDecoder().decode(T.self, from: data),
               CommandLineLaunch.runsThisExecutable(pid: ticket.pid) else { return nil }
         return ticket
     }
 
-    private static func runsThisExecutable(pid: Int32) -> Bool {
+    static func runsThisExecutable(pid: Int32) -> Bool {
         if pid <= 0 || pid == ProcessInfo.processInfo.processIdentifier {
             return false
         }

@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""验证自托管构建的进程识别，不退出或构建真实的 Natty。"""
+"""用临时进程和交接回执验证构建脚本，不退出或构建真实的 Natty。"""
 import importlib.util
 import json
 from pathlib import Path
+import plistlib
 import shlex
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
+import uuid
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,7 +41,7 @@ assert build.is_running_inside_app(), "未识别宿主应用"
 print(json.dumps(pids))
 """
             result = subprocess.run(
-                [str(executable), "-c", shlex.join([sys.executable, "-c", probe]) + "; exit $?"],
+                [str(executable), "-c", shlex.join([sys.executable, "-B", "-c", probe]) + "; exit $?"],
                 capture_output=True, text=True, timeout=10,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -61,6 +64,63 @@ print(json.dumps(pids))
                     self.assertFalse(build.is_running_inside_app())
                 finally:
                     process.terminate()
+
+
+class InstallationHandoffTests(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("natty_build", ROOT / "build.py")
+        self.build = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.build)
+        temp = tempfile.TemporaryDirectory(prefix="natty-install-")
+        self.addCleanup(temp.cleanup)
+        self.app = Path(temp.name) / "Natty.app"
+        self.build.INSTALLED_APP = self.app
+        self.build.BUILT_APP = self.app.parent / "build/Natty.app"
+        self.session = str(uuid.uuid4()).upper() + "#1"
+        self.before = dict(pid=10, action="prepare", sessions={self.session: dict(helper=11, shell=12)})
+
+    def test_legacy_version_receives_no_quit_or_fallback(self):
+        info = dict(CFBundleIdentifier=self.build.BUNDLE_ID, CFBundleExecutable="Natty")
+        (self.app / "Contents").mkdir(parents=True)
+        (self.app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
+        self.build.running_pids = mock.Mock(return_value=[10])
+        with mock.patch.object(subprocess, "run") as command:
+            with self.assertRaisesRegex(RuntimeError, "不支持确认"):
+                self.build.prepare_installation(self.app)
+            command.assert_not_called()
+
+    def test_missing_or_wrong_acknowledgement_stops_install(self):
+        self.build.running_pids = mock.Mock(return_value=[10])
+        self.build.require_handoff_support = mock.Mock()
+        self.build.wait_for_exit = mock.Mock()
+        for receipt in (None, {}, dict(self.before, pid=8), dict(self.before, action="verify"),
+                        dict(self.before, sessions={self.session: dict(helper=11)})):
+            response = subprocess.CompletedProcess([], 75 if receipt is None else 0, json.dumps(receipt))
+            with self.subTest(receipt=receipt), mock.patch.object(subprocess, "run", return_value=response) as run:
+                with self.assertRaises(RuntimeError):
+                    self.build.prepare_installation(self.app)
+                self.assertEqual(run.call_count, 1)
+                self.assertEqual(run.call_args.args[0][1:], ["--installation-handoff", "prepare", "10"])
+        self.build.wait_for_exit.assert_not_called()
+
+    def test_refuse_replacement_if_gui_stays_open_or_child_dies(self):
+        self.build.running_pids = mock.Mock(return_value=[10])
+        self.build.request_handoff = mock.Mock(return_value=self.before)
+        self.build.wait_for_exit = mock.Mock(return_value=False)
+        with self.assertRaisesRegex(RuntimeError, "未完成会话保存"):
+            self.build.prepare_installation(self.app)
+        self.build.wait_for_exit.return_value = True
+        self.build.process_parents = mock.Mock(return_value={11: 1, 12: 1})
+        with self.assertRaisesRegex(RuntimeError, "进程已退出"):
+            self.build.prepare_installation(self.app)
+
+    def test_restored_tab_alone_does_not_count_as_a_preserved_session(self):
+        self.build.running_pids = mock.Mock(return_value=[20])
+        for sessions in ({}, {self.session: dict(helper=11, shell=22)}, {self.session: dict(helper=21, shell=12)}):
+            with self.subTest(sessions=sessions):
+                self.build.request_handoff = mock.Mock(return_value=dict(pid=20, action="verify", sessions=sessions))
+                with self.assertRaisesRegex(RuntimeError, "未接回原进程"):
+                    self.build.verify_installation(self.app, self.before)
 
 
 if __name__ == "__main__":

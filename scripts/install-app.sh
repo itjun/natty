@@ -2,7 +2,7 @@
 # After a Debug build: install Natty.app (bundle id com.itjun.natty) into /Applications.
 # Official Ghostty keeps /Applications/Ghostty.app, bundle id com.mitchellh.ghostty, and ghostty://.
 # A previous build of this app that replaced Ghostty (executable "Ghostty", not "ghostty",
-# and not signed by Ghostty's team) is quit and removed. Only when removing that old build, if
+# and not signed by Ghostty's team) is removed once stopped. Only when removing that old build, if
 # ~/iLearn/backups has an official zip, the official app is unpacked back into /Applications.
 set -euo pipefail
 
@@ -23,9 +23,9 @@ BACKUP_DIR="$HOME/iLearn/backups"
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 restore_official=0
 
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SRC="${1:-}"
 if [[ -z "$SRC" ]]; then
-  ROOT="$(cd "$(dirname "$0")/.." && pwd)"
   SRC="$ROOT/build/DerivedData.noindex/Build/Products/Debug/$APP_BUNDLE"
 fi
 
@@ -42,38 +42,24 @@ plist_value() {
   /usr/libexec/PlistBuddy -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null || true
 }
 
-# Quit the app at this path. Allow the installed Natty to keep running if it cannot save its sessions.
-quit_bundle_path() {
-  local app_path="$1" pattern="$2" label="$3"
-  if ! pgrep -f "$pattern" >/dev/null 2>&1; then
-    return 0
-  fi
-  echo "→ ${label} is running; quitting…"
-  local dictionary quit_command="quit"
-  dictionary="$(plist_value "$app_path" OSAScriptingDefinition)"
-  if grep -q 'code="tsKP"' "$app_path/Contents/Resources/$dictionary" 2>/dev/null; then
-    quit_command="quit preserving terminal sessions true"
-  fi
-  osascript -e "tell application \"${app_path}\" to $quit_command" 2>/dev/null || true
-  for _ in $(seq 1 30); do
-    if ! pgrep -f "$pattern" >/dev/null 2>&1; then
-      return 0
-    fi
-    sleep 0.5
-  done
-  if [[ "$app_path" == "$DST" || "$app_path" == "$LEGACY_DST" ]]; then
-    echo "error: ${label} did not finish saving terminal sessions; installation stopped" >&2
+# 旧名称的应用无法回执。保留正在运行的实例，不能退回普通退出或强制结束。
+require_inactive_legacy() {
+  if pgrep -af "$1" >/dev/null; then
+    echo "error: $2 is running and cannot confirm session preservation; installation stopped" >&2
     return 1
+  else
+    [[ "$?" == 1 ]]
   fi
-  echo "→ ${label} still running; force quit"
-  pkill -f "$pattern" 2>/dev/null || true
-  sleep 0.5
 }
 
 built_id="$(plist_value "$SRC" CFBundleIdentifier)"
 built_name="$(plist_value "$SRC" CFBundleDisplayName)"
 if [[ "$built_id" != "$BUNDLE_ID" || "$built_name" != "$APP_NAME" ]]; then
   echo "error: built app is ${built_name} (${built_id}), expected ${APP_NAME} (${BUNDLE_ID})" >&2
+  exit 1
+fi
+if [[ "$(plist_value "$SRC" NattyInstallationHandoff)" != 1 || ! -x "$SRC/Contents/MacOS/$APP_NAME" || ! -x "$SRC/Contents/Helpers/NattySessionHost" ]]; then
+  echo "error: built app is incomplete or does not support session handoff; installation stopped" >&2
   exit 1
 fi
 
@@ -83,7 +69,7 @@ if [[ -d "$GHOSTTY_DST" ]]; then
   exe="$(plist_value "$GHOSTTY_DST" CFBundleExecutable)"
   bid="$(plist_value "$GHOSTTY_DST" CFBundleIdentifier)"
   if [[ "$exe" == "Ghostty" && "$bid" == "$OFFICIAL_BUNDLE_ID" && "$team" != "$OFFICIAL_TEAM" ]]; then
-    quit_bundle_path "$GHOSTTY_DST" "$IMPERSONATOR_PROCESS" "Natty (installed as Ghostty)"
+    require_inactive_legacy "$IMPERSONATOR_PROCESS" "Natty (installed as Ghostty)"
     echo "→ removing this app's copy at $GHOSTTY_DST"
     "$LSREGISTER" -u "$GHOSTTY_DST" || true
     rm -rf "$GHOSTTY_DST"
@@ -123,15 +109,28 @@ if [[ "$(plist_value "$LEGACY_DST" CFBundleExecutable)" == "1Agent" ]]; then
   case "$(plist_value "$LEGACY_DST" CFBundleIdentifier)" in
     com.itjun.agent|com.itjun.1agent)
       legacy_installed=1
-      quit_bundle_path "$LEGACY_DST" '^/Applications/1Agent[.]app/Contents/MacOS/1Agent( |$)' "1Agent"
+      require_inactive_legacy '^/Applications/1Agent[.]app/Contents/MacOS/1Agent( |$)' "1Agent"
       ;;
   esac
 fi
-quit_bundle_path "$DST" "$OUR_PROCESS" "$APP_NAME"
+# 先在目标卷准备好新包。复制失败时，旧窗口和终端都继续运行。
+stage="$(mktemp -d "${DST%/*}/.natty-install.XXXXXX")"
+trap 'rm -rf "$stage/$APP_BUNDLE"; rmdir "$stage" 2>/dev/null || true' EXIT
+ditto "$SRC" "$stage/$APP_BUNDLE"
+receipt="$(python3 "$ROOT/build.py" --prepare-installation)"
 
 echo "→ installing to ${DST}"
-rm -rf "$DST"
-ditto "$SRC" "$DST"
+if [[ -e "$DST" ]]; then
+  mv "$DST" "$stage/previous"
+fi
+if ! mv "$stage/$APP_BUNDLE" "$DST"; then
+  if [[ -d "$stage/previous" && ! -e "$DST" ]]; then
+    mv "$stage/previous" "$DST" || { echo "error: previous app saved at $stage/previous" >&2; exit 1; }
+    if [[ "$receipt" != null ]]; then open "$DST"; fi
+  fi
+  exit 1
+fi
+rm -rf "$stage/previous"
 # Touch so Launch Services / Dock pick up the new build
 touch "$DST"
 
@@ -187,6 +186,7 @@ if [[ "$started" -ne 1 ]]; then
   echo "error: installed app did not start" >&2
   exit 1
 fi
+printf '%s\n' "$receipt" | python3 "$ROOT/build.py" --verify-installation
 echo "→ installed app is running"
 if [[ "$legacy_installed" == 1 ]]; then
   mkdir -p "$BACKUP_DIR"

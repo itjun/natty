@@ -67,6 +67,7 @@ targets:
         LSApplicationCategoryType: public.app-category.developer-tools
         LSMinimumSystemVersion: "$(MACOSX_DEPLOYMENT_TARGET)"
         NSPrincipalClass: NSApplication
+        NattyInstallationHandoff: 1
         NSAppleScriptEnabled: true
         OSAScriptingDefinition: Natty.sdef
         NSHumanReadableCopyright: "© 2026 eachann1024"

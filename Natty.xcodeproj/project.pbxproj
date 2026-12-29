@@ -103,6 +103,7 @@
 		8F1DA4731E9D36AA8F57FC9F /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E54569B7A75B27E3517C87B2 /* AppModel.swift */; };
 		8F6B2C73265D1F213B899117 /* natty-icon.svg in Resources */ = {isa = PBXBuildFile; fileRef = 7557D86F06F2D50CA6B6E34C /* natty-icon.svg */; };
 		91B78383D7668BA731A50AE3 /* NativeTextPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 12A5ED3C840383317AB04261 /* NativeTextPreview.swift */; };
+		92822F0EEF1F3C4C642C2B1F /* InstallationHandoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3DE6FC4A8B3613B65494EBC6 /* InstallationHandoff.swift */; };
 		9528998362455191D1A03747 /* FileRules.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11745F38F638322E0F6F067 /* FileRules.swift */; };
 		965BDBA256DCE7AA52E8FCD5 /* SidebarMenus.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4AFDEA929702C30296DB091 /* SidebarMenus.swift */; };
 		98BF8A010ECBBF8CA448F3DA /* FileBrowserView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8BC2F120781C30BF205F10CD /* FileBrowserView.swift */; };
@@ -216,6 +217,7 @@
 		335543A19A0C22CCEE8AE025 /* FileSystem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileSystem.swift; sourceTree = "<group>"; };
 		36F1A630E35F74FDC66032E3 /* TerminalProgramIcon.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalProgramIcon.swift; sourceTree = "<group>"; };
 		3D4C5922208D8407DC7C6192 /* AppUpdate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppUpdate.swift; sourceTree = "<group>"; };
+		3DE6FC4A8B3613B65494EBC6 /* InstallationHandoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InstallationHandoff.swift; sourceTree = "<group>"; };
 		4016C21A1D8AC03BB4625275 /* natty-icon-1024.png */ = {isa = PBXFileReference; lastKnownFileType = image.png; path = "natty-icon-1024.png"; sourceTree = "<group>"; };
 		4330F86F670C54937481BDED /* PinnedLocationsSidebar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedLocationsSidebar.swift; sourceTree = "<group>"; };
 		44D49146480EFFC5AA0A1AFB /* FileIcons.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = FileIcons.xcassets; sourceTree = "<group>"; };
@@ -427,6 +429,7 @@
 				70E7976AF0B4B7A4C1D0AA15 /* HostInformationView.swift */,
 				1CA6C4EE9C7C9A8AA4EEFFE6 /* HostPicker.swift */,
 				F0A47C2B4925369AFA79AE5D /* Info.plist */,
+				3DE6FC4A8B3613B65494EBC6 /* InstallationHandoff.swift */,
 				C7FCD550557FDCAB89FBB1AA /* KeyboardShortcuts.swift */,
 				1EDF773F01EF05BC5F1642AE /* LegacyDefaultsMigration.swift */,
 				5ECDAAA12BD684EFAD7D7981 /* LocalCommandBridge.swift */,
@@ -767,6 +770,7 @@
 				763E866010FE8298B7D82C6F /* FocusRing.swift in Sources */,
 				3D42EDA4A0A08EA662BEBF23 /* HostInformationView.swift in Sources */,
 				0E4C3D038FB62FF65332F364 /* HostPicker.swift in Sources */,
+				92822F0EEF1F3C4C642C2B1F /* InstallationHandoff.swift in Sources */,
 				CD0BA0C07921C41460855166 /* KeyboardShortcuts.swift in Sources */,
 				0747DB6B3383115A2554208E /* LegacyDefaultsMigration.swift in Sources */,
 				89E02D8DCB78DBD450CE2E70 /* LocalCommandBridge.swift in Sources */,

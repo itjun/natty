@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""一键重新部署 Natty：停止旧应用 → 编译、签名、安装 → 启动新应用。
+"""一键重新部署 Natty。编译签名后由安装脚本交接会话、替换并启动应用。
 
 用法：python3 build.py（也可从其他目录传入本脚本的绝对路径）。
 依赖：macOS、完整 Xcode、xcodegen、make；使用现有 make build 流程。
@@ -7,6 +7,7 @@
 """
 
 import hashlib
+import json
 import os
 import plistlib
 import re
@@ -52,17 +53,23 @@ def running_pids(app):
     return [int(pid) for pid in result.stdout.split()]
 
 
+def process_parents():
+    result = subprocess.run(
+        ["/bin/ps", "-axo", "pid=,ppid=,stat="], capture_output=True, text=True, check=True
+    )
+    parents = {}
+    for line in result.stdout.splitlines():
+        pid, parent, state = line.split()
+        if not state.startswith("Z"):
+            parents[int(pid)] = int(parent)
+    return parents
+
+
 def is_running_inside_app():
     app_pids = set(running_pids(INSTALLED_APP) + running_pids(BUILT_APP))
     if not app_pids:
         return False
-    result = subprocess.run(
-        ["/bin/ps", "-axo", "pid=,ppid="], capture_output=True, text=True, check=True
-    )
-    parents = {}
-    for line in result.stdout.splitlines():
-        pid, parent = map(int, line.split())
-        parents[pid] = parent
+    parents = process_parents()
     pid = os.getppid()
     while pid in parents:
         if pid in app_pids:
@@ -92,25 +99,81 @@ def wait_for_exit(app, timeout):
     return not running_pids(app)
 
 
-def stop_running():
-    for app in (INSTALLED_APP, BUILT_APP):
-        if not running_pids(app):
-            continue
-        print(f"    退出 {app}", flush=True)
-        # 开发安装保留终端。旧版没有这个参数，其普通退出本来就会保留。
-        dictionary = app / "Contents/Resources/Natty.sdef"
-        quit_command = "quit"
-        if dictionary.is_file() and 'code="tsKP"' in dictionary.read_text():
-            quit_command = "quit preserving terminal sessions true"
-        try:
-            subprocess.run(
-                ["/usr/bin/osascript", "-e", f'tell application "{app}" to {quit_command}'],
-                capture_output=True, timeout=5, check=False,
-            )
-        except subprocess.TimeoutExpired:
-            pass
-        if not wait_for_exit(app, timeout=15):
-            raise RuntimeError(f"旧应用未完成会话保存和退出：{app}")
+def require_handoff_support(app):
+    with (app / "Contents/Info.plist").open("rb") as stream:
+        info = plistlib.load(stream)
+    if info.get("CFBundleIdentifier") != BUNDLE_ID or info.get("CFBundleExecutable") != APP_NAME:
+        raise RuntimeError(f"应用身份不匹配，已停止安装 {app}")
+    if type(info.get("NattyInstallationHandoff")) is not int or info["NattyInstallationHandoff"] != 1:
+        raise RuntimeError(f"{app} 不支持确认保留会话。未发送退出请求，请在终端任务结束并退出旧版后再安装")
+
+
+def validate_receipt(receipt, action):
+    if (not isinstance(receipt, dict) or receipt.get("action") != action
+            or type(receipt.get("pid")) is not int or receipt["pid"] <= 1
+            or not isinstance(receipt.get("sessions"), dict)):
+        raise RuntimeError(f"Natty 会话交接回执无效（{action}）")
+    for session, pair in receipt["sessions"].items():
+        if (not re.fullmatch(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}#[0-9]+", session)
+                or not isinstance(pair, dict)
+                or any(type(pair.get(key)) is not int or pair[key] <= 1 for key in ("helper", "shell"))):
+            raise RuntimeError("会话交接回执缺少有效的会话 ID 或进程号")
+
+
+def request_handoff(app, pid, action):
+    require_handoff_support(app)
+    result = subprocess.run(
+        [str(app / "Contents/MacOS" / APP_NAME), "--installation-handoff", action, str(pid)],
+        capture_output=True, text=True, timeout=15,
+    )
+    if result.returncode:
+        raise RuntimeError(f"Natty 未确认会话交接（{action}，PID {pid}，退出码 {result.returncode}）")
+    receipt = json.loads(result.stdout)
+    validate_receipt(receipt, action)
+    if receipt["pid"] != pid:
+        raise RuntimeError(f"回执并非来自目标 Natty（{action}，PID {pid}）")
+    return receipt
+
+
+def check_session_processes(sessions):
+    if not sessions:
+        return
+    parents = process_parents()
+    for session, pair in sessions.items():
+        if pair["helper"] not in parents or parents.get(pair["shell"]) != pair["helper"]:
+            raise RuntimeError(f"会话 {session} 的原托管进程或终端进程已退出（{pair}）")
+
+
+def prepare_installation(app):
+    pids = running_pids(app)
+    if not pids:
+        return None
+    if len(pids) != 1:
+        raise RuntimeError(f"{app} 同时有多个实例，无法安全交接会话")
+    receipt = request_handoff(app, pids[0], "prepare")
+    if not wait_for_exit(app, timeout=15):
+        raise RuntimeError(f"{app} 未完成会话保存和退出，已停止安装")
+    # 在替换应用包之前，先确认后台进程没有随旧窗口一起退出。
+    check_session_processes(receipt["sessions"])
+    return receipt
+
+
+def verify_installation(app, before):
+    pids = running_pids(app)
+    if len(pids) != 1:
+        raise RuntimeError(f"无法确认新应用已启动 {app}")
+    if before is None:
+        return
+    validate_receipt(before, "prepare")
+    if before["pid"] == pids[0]:
+        raise RuntimeError(f"旧应用尚未退出 {app}")
+    after = request_handoff(app, pids[0], "verify")
+    for session, expected in before["sessions"].items():
+        actual = after["sessions"].get(session)
+        if actual != expected:
+            raise RuntimeError(f"会话 {session} 未接回原进程，安装前 {expected}，安装后 {actual}")
+    check_session_processes(before["sessions"])
+    print(f"已核对 {len(before['sessions'])} 个终端，托管进程和终端进程 PID 均保留", flush=True)
 
 
 def verify_running_build():
@@ -137,16 +200,36 @@ def verify_running_build():
 def main():
     if sys.platform != "darwin":
         raise RuntimeError("Natty 当前仅支持在 macOS 上构建和运行")
+    if sys.argv[1:] in (["--check-build"], ["--prepare-installation"]):
+        if running_pids(BUILT_APP):
+            raise RuntimeError("构建目录中的 Natty 仍在运行，请使用 python3 build.py 先交接会话")
+        if sys.argv[1] == "--prepare-installation":
+            print(json.dumps(prepare_installation(INSTALLED_APP)))
+        elif running_pids(INSTALLED_APP):
+            require_handoff_support(INSTALLED_APP)
+        return
+    if sys.argv[1:] == ["--verify-installation"]:
+        verify_installation(INSTALLED_APP, json.load(sys.stdin))
+        return
+    if sys.argv[1:] not in ([], ["--worker"]):
+        raise RuntimeError("未知构建参数")
     missing = [tool for tool in ("make", "xcodegen", "xcodebuild") if not shutil.which(tool)]
     if missing:
         raise RuntimeError(f"缺少构建工具：{', '.join(missing)}")
     if sys.argv[1:] != ["--worker"] and is_running_inside_app():
         launch_detached_build()
         return
-    with stage("停止旧应用"):
-        stop_running()
+    # 只有构建副本会在编译前被清除。已安装的实例由 install-app.sh 在编译成功后处理。
+    before = None
+    if running_pids(BUILT_APP):
+        if running_pids(INSTALLED_APP):
+            raise RuntimeError("安装版和构建副本同时运行，已停止安装")
+        with stage("交接构建副本的终端会话"):
+            before = prepare_installation(BUILT_APP)
     with stage("重新编译、签名、安装并启动"):
         subprocess.run(["make", "build"], cwd=ROOT, check=True)
+    if before:
+        verify_installation(INSTALLED_APP, before)
     verify_running_build()
     print("\n阶段耗时：", flush=True)
     for name, seconds in STAGE_TIMES:
@@ -160,6 +243,6 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         print("\n构建已取消", file=sys.stderr)
         sys.exit(130)
-    except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
+    except (OSError, ValueError, RuntimeError, plistlib.InvalidFileException, subprocess.SubprocessError) as error:
         print(f"\n构建失败：{error}", file=sys.stderr)
         sys.exit(1)

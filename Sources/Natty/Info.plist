@@ -111,6 +111,8 @@
 			</array>
 		</dict>
 	</array>
+	<key>NattyInstallationHandoff</key>
+	<integer>1</integer>
 	<key>OSAScriptingDefinition</key>
 	<string>Natty.sdef</string>
 	<key>SUAllowsAutomaticUpdates</key>

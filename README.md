@@ -35,6 +35,8 @@ make build
 
 构建脚本会安装并启动 `/Applications/Natty.app`。应用的 Bundle ID 为 `com.itjun.natty`，URL 协议为 `natty://`。
 
+开发安装重启会保留本地和 SSH 终端，并核对安装前后的进程号。如果运行中的旧版无法确认保留会话，安装会停止。首次升级这类旧版时，请在任务结束后自行退出，再安装。正常退出 Natty 会结束所有终端进程。
+
 应用源码位于 `Sources/Natty/`，Swift 模块名为 `Natty`，Xcode 工程和 target 名为 `Natty`。官方 Ghostty 使用独立的 `com.mitchellh.ghostty` 与 `ghostty://` 身份。
 
 GitHub 上的 [CI](https://github.com/itjun/natty/actions/workflows/ci.yml) 只编译 macOS 应用，不安装到运行器的 `/Applications`。推送 `v*` 标签会另外构建安装包和签名的 Sparkle `appcast.xml`，同时保留签名 `latest.json` 供旧客户端升级。新客户端仅使用 Sparkle 2.10.0 标准更新窗口，由用户确认安装；退出前先保存会话。发布必须配置独立的 Sparkle 密钥；当前使用 ad-hoc 签名，无需 Apple 开发者账号，见 [更新与验证说明](docs/official-components.md)。
@@ -70,6 +72,8 @@ make build
 ```
 
 The build script installs and launches `/Applications/Natty.app`. The bundle ID is `com.itjun.natty`, and the URL scheme is `natty://`.
+
+Development installs preserve local and SSH sessions and check process IDs across the restart. If a running older version cannot confirm session handoff, installation stops. Finish your terminal tasks and quit that version before upgrading. Quitting Natty normally ends all terminal processes.
 
 The app source is in `Sources/Natty/`. The Swift module is `Natty`, and the Xcode project and target are named `Natty`. Official Ghostty keeps its own `com.mitchellh.ghostty` bundle ID and `ghostty://` scheme.
 

@@ -118,7 +118,14 @@ python3 scripts/test-acceptance.py all automation compatibility stress
 
 ## 安装检查
 
-用户已授权开发改动后直接安装重启，执行约定见 [AGENTS.md](../AGENTS.md)。每次仍须先检查所有窗口的本地和 SSH 会话，记录运行/等待命令及未提交输入，使用现有持久化机制保留它们；不要为安装终止 Shell、关闭用户会话或重启远程服务。
+先按 [AGENTS.md](../AGENTS.md) 确认本轮范围。安装前检查所有窗口的本地和 SSH 会话，记录后台进程、运行或等待中的命令及未提交输入。不要为安装终止 Shell、关闭用户会话或重启远程服务。
+
+开发安装使用专用的会话交接请求。旧窗口确认后，安装器等待它退出，并核对各会话的托管进程和子进程。新窗口启动后，再按会话 ID 核对两组 PID。遇到不支持交接的运行中旧版、无回执、保存失败或退出超时，保留原应用包并停止安装。首次从不支持交接的旧版升级，需等用户结束任务并自行退出旧版。普通退出会结束终端和 SSH 共享连接。
+
+隔离检查 R01、R02 时，可单独运行以下两项。它们不会替换或退出 `/Applications/Natty.app`。
+
+- `python3 -B scripts/test-build.py` 检查旧版拦截、无效回执、退出失败和进程变化。
+- `python3 -B scripts/test-install-sessions.py` 需要 macOS 图形会话、现成的 Debug 产物和 Python 的 `paramiko`。使用独立应用标识、临时目录和回环 SSH 服务，在临时目录执行安装脚本。用隔离启动替代系统注册与 `open`，检查连续两次替换、原 SSH 通道应答、无回执超时、旧安装指令和普通退出清理。
 
 需要安装本次应用改动时执行 `make build`。完成后同时核对：构建成功、安装成功、实际进程来自 `/Applications/Natty.app`、安装包与构建产物一致，以及 R01 的会话恢复结果。涉及 Bundle ID 时，用 `make test-defaults-migration` 验证迁移规则，实机再从旧包安装新版并核对原偏好、窗口布局和会话。编译成功不能替代安装或实机通过。
 

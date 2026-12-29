@@ -162,6 +162,7 @@ final class AppModel: ObservableObject {
     private var panelRowsCache: [UUID: (inputs: PanelRowsInputs, rows: [TerminalPanelRow], rowIndex: [UUID: Int])] = [:]
     /// Set once the saved terminals are back (or there were none).
     private var sessionRestored = false
+    var isReadyForInstallation: Bool { sessionRestored && pendingTerminalOpens == 0 && !isQuitting }
     private var isRestoringSession = false
     private var isEndingSessions = false
     /// 启动期间可能连续收到激活和重新打开通知，合并为一次空窗口检查。

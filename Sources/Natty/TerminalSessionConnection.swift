@@ -172,6 +172,8 @@ final class TerminalSessionConnection: @unchecked Sendable {
     }
 
     struct Inspection {
+        var helperPID: pid_t = 0
+        var shellPID: pid_t = 0
         var foreground: pid_t = 0
         var isRunning = false
         var command: String?
@@ -184,9 +186,10 @@ final class TerminalSessionConnection: @unchecked Sendable {
                   let socketFD = TerminalSessionConnection.connectSocket(folder + "/p") else { completion(nil); return }
             fd = socketFD
             var inspection = Inspection()
-            var shellPID: pid_t = 0
+            var size = socklen_t(MemoryLayout<pid_t>.size)
+            _ = getsockopt(socketFD, SOL_LOCAL, LOCAL_PEERPID, &inspection.helperPID, &size)
             onStatus = { pid, group, _ in
-                shellPID = pid
+                inspection.shellPID = pid
                 inspection.foreground = group
             }
             onCommand = { isRunning, value in
@@ -194,7 +197,8 @@ final class TerminalSessionConnection: @unchecked Sendable {
                 inspection.command = isRunning ? value : nil
             }
             ready = { [weak self] isReady in
-                completion(isReady ? (shellPID > 0 ? inspection : Inspection()) : nil)
+                if inspection.shellPID <= 0 { inspection = Inspection(helperPID: inspection.helperPID) }
+                completion(isReady ? inspection : nil)
                 self?.disconnect()
             }
             let source = DispatchSource.makeReadSource(fileDescriptor: socketFD, queue: queue)
