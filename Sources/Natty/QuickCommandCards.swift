@@ -156,8 +156,8 @@ struct QuickCommandDirectorySectionHeader: View {
                 .foregroundStyle(chrome.secondary)
                 .frame(minWidth: 16, alignment: .trailing)
         }
-        .padding(.horizontal, Theme.Space.m)
-        .frame(minHeight: 34)
+        .padding(.horizontal, 10)
+        .frame(minHeight: 32)
         .background(RowHighlight(isSelected: false, fill: (onToggle != nil && isHovered) ? chrome.hoverFill : .clear))
         .onHover { isHovered = $0 }
     }
@@ -300,38 +300,43 @@ struct QuickCommandCodeBlock: View {
     }
 }
 
-/// 仅当命令包含 `--flag` 长选项时展示参数核对表；两列展示，避免小卡片截断长值。
+/// 仅当命令包含 `--flag` 长选项时展示圆角参数卡片网格，随编辑实时更新。
 struct QuickCommandParametersGrid: View {
     let parameters: [QuickCommandFlagParameter]
     @Environment(\.windowChrome) private var chrome
     @Environment(\.workspaceGradientStyle) private var gradientStyle
 
+    private let columns = [
+        GridItem(.adaptive(minimum: 170, maximum: 340), spacing: 10, alignment: .top)
+    ]
+
     var body: some View {
         let gradientFill = chrome.gradientControlFill(for: gradientStyle)
         let palette = QuickCommandCodePalette(chrome: chrome, gradientFill: gradientFill)
+        let cardShape = RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
         return VStack(alignment: .leading, spacing: Theme.Space.s) {
             Text("Parameters")
-                .font(Theme.Font.sectionTitle)
-                .foregroundStyle(chrome.text)
-            VStack(alignment: .leading, spacing: 0) {
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(chrome.secondary)
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 10) {
                 ForEach(parameters) { parameter in
-                    HStack(alignment: .firstTextBaseline, spacing: Theme.Space.l) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(verbatim: parameter.flag)
-                            .font(.system(size: 13.5, design: .monospaced))
+                            .font(.system(size: 11.5, weight: .medium, design: .monospaced))
                             .foregroundStyle(palette.flag)
-                            .frame(width: 140, alignment: .leading)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .lineLimit(1)
                         Text(verbatim: parameter.isFlagOnly ? String(localized: "Enabled") : parameter.value)
                             .font(parameter.isFlagOnly
-                                  ? Theme.Font.body
-                                  : .system(size: 13.5, design: .monospaced))
+                                  ? .system(size: 12.5)
+                                  : .system(size: 12.5, weight: .medium, design: .monospaced))
                             .foregroundStyle(parameter.isFlagOnly ? chrome.secondary : chrome.text)
                             .textSelection(.enabled)
-                            .frame(maxWidth: .infinity, alignment: .leading)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.vertical, Theme.Space.s)
-                    Divider().overlay(chrome.hairline)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(palette.background, in: cardShape)
                 }
             }
         }

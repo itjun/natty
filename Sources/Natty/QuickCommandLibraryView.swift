@@ -59,6 +59,7 @@ struct QuickCommandLibraryView: View {
 
     private var commands: [QuickCommand] { numberedCommands.map(\.element) }
     private var selected: QuickCommand? { commands.first { $0.id == selectedID } }
+    private var activeWorkspaceItem: QuickCommand? { editing ?? selected }
     private var isCreatingNewDraft: Bool {
         guard let editing else { return false }
         return !store.commands.contains { $0.id == editing.id }
@@ -488,7 +489,8 @@ struct QuickCommandLibraryView: View {
         GeometryReader { geometry in
             let availableWidth = geometry.size.width
             let minimumWidth = min(SheetLayout.commandLibraryPaneMinWidth, availableWidth / 2)
-            let listWidth = min(availableWidth - minimumWidth,
+            let maxListWidth = min(520, max(minimumWidth, availableWidth - minimumWidth))
+            let listWidth = min(maxListWidth,
                 max(minimumWidth, availableWidth * window.commandLibrarySplitRatio))
             HStack(spacing: 0) {
                 commandList.frame(width: listWidth)
@@ -498,11 +500,11 @@ struct QuickCommandLibraryView: View {
                 PaneDividerHandle(vertical: true, onHover: { isDividerHovered = $0 }, onDragChanged: { delta in
                     guard availableWidth > 0 else { return }
                     if splitDragStart == nil { splitDragStart = listWidth }
-                    let width = min(availableWidth - minimumWidth,
+                    let width = min(maxListWidth,
                         max(minimumWidth, (splitDragStart ?? listWidth) + delta))
                     window.commandLibrarySplitRatio = width / availableWidth
                 }, onDragEnded: { splitDragStart = nil }, onDoubleClick: {
-                    window.commandLibrarySplitRatio = 0.38
+                    window.commandLibrarySplitRatio = availableWidth > 0 ? min(360, maxListWidth) / availableWidth : 0.34
                 })
                 .frame(width: 8)
                 .offset(x: listWidth - 4)
@@ -643,7 +645,8 @@ struct QuickCommandLibraryView: View {
                             }
                         }
                     }
-                    .padding(Theme.Space.s)
+                    .padding(.horizontal, Theme.Space.m)
+                    .padding(.vertical, Theme.Space.xs)
                 }
                 .frame(maxHeight: .infinity)
                 .onChange(of: selectedID) { _, id in
@@ -709,19 +712,14 @@ struct QuickCommandLibraryView: View {
                             .padding(.leading, titlebarLeadingInset)
                         Spacer(minLength: Theme.Space.xs)
                         if store.loadError == nil {
-                            Button {
-                                startNewCommand()
-                            } label: {
-                                HStack(spacing: Theme.Space.xs) {
-                                    Image(systemName: "plus")
-                                        .font(Theme.Toolbar.iconFont)
-                                    Text("New Command")
-                                        .font(.system(size: Theme.Toolbar.textSize, weight: .medium))
-                                }
-                                .foregroundStyle(chrome.accent)
-                                .frame(height: Theme.Toolbar.height)
-                            }
-                            .buttonStyle(FlatActionStyle(chrome: chrome, inset: Theme.Space.s))
+                            SidebarIconButton(
+                                symbol: "plus",
+                                help: String(localized: "New Command"),
+                                accessibilityLabel: "New Command",
+                                hoverFill: chrome.hoverFill,
+                                tint: chrome.text,
+                                action: { startNewCommand() }
+                            )
                             .keyboardShortcut("n", modifiers: .command)
                             .accessibilityIdentifier("quickCommands.library.new")
                         }
@@ -793,41 +791,44 @@ struct QuickCommandLibraryView: View {
                     onDelete: confirmBatchDelete
                 )
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            } else if let draft = editing {
-                QuickCommandEditorView(
-                    item: draft,
+            } else if let item = activeWorkspaceItem {
+                QuickCommandLiveWorkspace(
+                    item: item,
                     window: window,
                     collections: allTargetCollections,
                     onDirtyChange: { isDirty in
                         window.isCommandLibraryDraftDirty = isDirty
+                        if isDirty && window.commandLibraryDraft == nil {
+                            window.commandLibraryDraft = item
+                        } else if !isDirty && !isCreatingNewDraft && window.commandLibraryDraft?.id == item.id {
+                            window.commandLibraryDraft = nil
+                        }
                     },
                     onSaved: didSave,
-                    onCancel: {
+                    onCancelNew: {
+                        window.isCommandLibraryDraftDirty = false
+                        window.commandLibrarySaveHandler = nil
+                        editing = nil
+                    },
+                    onUse: { target in
                         window.confirmDiscardCommandDraftIfNeeded {
-                            window.isCommandLibraryDraftDirty = false
-                            window.commandLibrarySaveHandler = nil
                             editing = nil
+                            model.openCommandInTerminal(target, in: window)
                         }
-                    }
-                )
-                .id(draft.id)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            } else if let item = selected {
-                QuickCommandDetailView(
-                    item: item,
-                    collections: allTargetCollections,
-                    onEdit: { startEditing(item) },
-                    onUse: { model.openCommandInTerminal(item, in: window) },
-                    onCopyCommand: {
-                        CommandClipboard.copy(item.command)
+                    },
+                    onCopyCommand: { text in
+                        CommandClipboard.copy(text)
                         notify(String(localized: "Copied"), level: .success)
                     },
-                    onDuplicate: { duplicate(item) },
-                    onCopyTo: { destination in
-                        model.copyLibraryCommand(item.id, to: destination, in: window, switchCollection: false)
+                    onCopyTo: { target, destination in
+                        model.copyLibraryCommand(target.id, to: destination, in: window, switchCollection: false)
                     },
-                    onToggleDisabled: { setDisabled(!item.isDisabled, for: Set([item.id])) },
-                    onDelete: { confirmDelete(item) }
+                    onDuplicate: { duplicate($0) },
+                    onCreateNew: { startNewCommand() },
+                    onToggleDisabled: { target in
+                        setDisabled(!target.isDisabled, for: Set([target.id]))
+                    },
+                    onDelete: { confirmDelete($0) }
                 )
                 .id(item.id)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -951,59 +952,153 @@ struct QuickCommandLibraryView: View {
     }
 }
 
-/// 管理页右侧：只读查看命令详情，按高频顺序展示「编辑」「在终端使用」「更多」。
-private struct QuickCommandDetailView: View {
-    let item: QuickCommand
+/// 管理页右侧：所见即所改的一体式工作台（对齐原型 v4：全宽响应、紧凑胶囊、实时语法高亮编辑、圆角参数卡片）。
+private struct QuickCommandLiveWorkspace: View {
+    let initialItem: QuickCommand
+    @ObservedObject var window: WindowState
     let collections: [QuickCommandCollection]
-    let onEdit: () -> Void
-    let onUse: () -> Void
-    let onCopyCommand: () -> Void
-    let onDuplicate: () -> Void
-    let onCopyTo: (QuickCommandCollection) -> Void
-    let onToggleDisabled: () -> Void
-    let onDelete: () -> Void
+    let onDirtyChange: (Bool) -> Void
+    let onSaved: (QuickCommand) -> Void
+    let onCancelNew: () -> Void
+    let onUse: (QuickCommand) -> Void
+    let onCopyCommand: (String) -> Void
+    let onCopyTo: (QuickCommand, QuickCommandCollection) -> Void
+    let onDuplicate: (QuickCommand) -> Void
+    let onCreateNew: () -> Void
+    let onToggleDisabled: (QuickCommand) -> Void
+    let onDelete: (QuickCommand) -> Void
 
+    @State private var name: String
+    @State private var command: String
+    @State private var targetCollection: QuickCommandCollection
+    @State private var directory: String?
+    @State private var includesSubdirectories: Bool
+    @State private var showOriginal = false
+    @State private var titleHovered = false
+    @State private var commandFocused = false
+    @State private var isCopied = false
+    @State private var showsRemotePicker = false
+    @State private var isSaving = false
+    @State private var error: String?
+    @State private var saveTask: Task<Void, Never>?
+    @FocusState private var isTitleFocused: Bool
+    @StateObject private var localPicker = NativeFolderPicker()
+
+    private let isNew: Bool
+    private let initialCollection: QuickCommandCollection
     @Environment(\.windowChrome) private var chrome
     @Environment(\.workspaceGradientStyle) private var gradientStyle
 
-    private var owner: QuickCommandCollection { QuickCommandCollection.owner(of: item) }
-    private var parameters: [QuickCommandFlagParameter] { QuickCommandLexer.extractLongFlags(item.command) }
+    init(item: QuickCommand, window: WindowState, collections: [QuickCommandCollection],
+         onDirtyChange: @escaping (Bool) -> Void,
+         onSaved: @escaping (QuickCommand) -> Void,
+         onCancelNew: @escaping () -> Void,
+         onUse: @escaping (QuickCommand) -> Void,
+         onCopyCommand: @escaping (String) -> Void,
+         onCopyTo: @escaping (QuickCommand, QuickCommandCollection) -> Void,
+         onDuplicate: @escaping (QuickCommand) -> Void,
+         onCreateNew: @escaping () -> Void,
+         onToggleDisabled: @escaping (QuickCommand) -> Void,
+         onDelete: @escaping (QuickCommand) -> Void) {
+        self.initialItem = item
+        self.window = window
+        self.collections = collections
+        self.onDirtyChange = onDirtyChange
+        self.onSaved = onSaved
+        self.onCancelNew = onCancelNew
+        self.onUse = onUse
+        self.onCopyCommand = onCopyCommand
+        self.onCopyTo = onCopyTo
+        self.onDuplicate = onDuplicate
+        self.onCreateNew = onCreateNew
+        self.onToggleDisabled = onToggleDisabled
+        self.onDelete = onDelete
+        let owner = QuickCommandCollection.owner(of: item)
+        self.initialCollection = owner
+        self.isNew = !QuickCommandStore.shared.commands.contains { $0.id == item.id }
+        _name = State(initialValue: item.alias)
+        _command = State(initialValue: item.command)
+        _targetCollection = State(initialValue: owner)
+        _directory = State(initialValue: item.directory)
+        _includesSubdirectories = State(initialValue: item.includesSubdirectories)
+    }
+
+    private var isDirty: Bool {
+        if isNew {
+            return !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || targetCollection != initialCollection
+                || directory != initialItem.directory
+                || includesSubdirectories != initialItem.includesSubdirectories
+        }
+        return name != initialItem.alias
+            || command != initialItem.command
+            || targetCollection != initialCollection
+            || directory != initialItem.directory
+            || includesSubdirectories != initialItem.includesSubdirectories
+    }
+
+    private var canSave: Bool {
+        !isSaving
+            && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     var body: some View {
+        let parameters = QuickCommandLexer.extractLongFlags(command)
         VStack(alignment: .leading, spacing: 0) {
             topActionBar
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: Theme.Space.l) {
-                    Text(verbatim: item.alias)
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundStyle(chrome.text)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityIdentifier("quickCommands.library.title")
+                VStack(alignment: .leading, spacing: Theme.Space.m) {
+                    editableTitle
+                    metadataPillRow
 
-                    if item.isDisabled {
+                    if !isNew && initialItem.isDisabled {
                         statusBanner(
                             symbol: "eye.slash",
                             message: String(localized: "Disabled and hidden from the terminal sidebar."),
                             buttonTitle: String(localized: "Enable"),
                             identifier: "quickCommands.library.toggleDisabled",
-                            action: onToggleDisabled
+                            action: { onToggleDisabled(initialItem) }
                         )
                     }
 
-                    if item.needsRepair {
-                        statusBanner(
-                            symbol: "exclamationmark.triangle",
-                            message: String(localized: "Needs binding review before it can run in the terminal."),
-                            buttonTitle: String(localized: "Review & Save"),
-                            identifier: "quickCommands.library.repair",
-                            action: onEdit
-                        )
+                    if initialItem.needsRepair {
+                        Label("Needs binding review — edit and save to repair", systemImage: "exclamationmark.triangle")
+                            .font(Theme.Font.rowMeta)
+                            .foregroundStyle(chrome.warning)
                     }
 
-                    QuickCommandCodeBlock(command: item.command)
+                    editableCodeBlock
 
-                    locationSection
+                    if !isNew && showOriginal {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Original Command")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(chrome.secondary)
+                            Text(verbatim: initialItem.command)
+                                .font(.system(size: 12.5, design: .monospaced))
+                                .foregroundStyle(chrome.secondary)
+                                .textSelection(.enabled)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(12)
+                                .background(
+                                    chrome.gradientControlFill(for: gradientStyle) ?? chrome.elevated,
+                                    in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
+                                )
+                        }
+                    }
+
+                    if isDirty || isNew {
+                        dirtyActionBar
+                    }
+
+                    if let error {
+                        Text(verbatim: error)
+                            .font(Theme.Font.rowMeta)
+                            .foregroundStyle(chrome.danger)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
 
                     if !parameters.isEmpty {
                         QuickCommandParametersGrid(parameters: parameters)
@@ -1013,70 +1108,297 @@ private struct QuickCommandDetailView: View {
                 .padding(.horizontal, Theme.Space.xl)
                 .padding(.top, Theme.Space.m)
                 .padding(.bottom, Theme.Space.xl)
-                .frame(maxWidth: 740, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .disabled(isSaving)
+        }
+        .background(NativeFolderPickerAnchor(picker: localPicker))
+        .familySheet(isPresented: $showsRemotePicker, width: SheetLayout.commandFolderPicker,
+                     height: SheetLayout.commandFolderPickerHeight) {
+            if let host = targetCollection.host {
+                QuickCommandRemoteFolderPicker(host: host, directory: directory, onClose: { showsRemotePicker = false }) {
+                    directory = $0
+                    showsRemotePicker = false
+                }
+            }
+        }
+        .onAppear {
+            onDirtyChange(isDirty)
+            updateSaveHandler()
+            if isNew {
+                DispatchQueue.main.async { isTitleFocused = true }
+            }
+        }
+        .onDisappear {
+            saveTask?.cancel()
+            window.commandLibrarySaveHandler = nil
+        }
+        .onChange(of: isDirty) { _, dirty in
+            onDirtyChange(dirty)
+            updateSaveHandler()
+        }
+        .onChange(of: canSave) { _, _ in
+            updateSaveHandler()
+        }
+        .onChange(of: directory) { _, _ in error = nil }
+        .task(id: isCopied) {
+            guard isCopied else { return }
+            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+            isCopied = false
         }
     }
 
     private var topActionBar: some View {
-        HStack(spacing: Theme.Space.xs) {
-            Spacer(minLength: 0)
-            Button(action: onEdit) {
-                HStack(spacing: Theme.Space.xs) {
-                    Image(systemName: "pencil")
-                        .font(Theme.Toolbar.iconFont)
-                    Text("Edit")
+        let statusKey: LocalizedStringKey = isNew
+            ? "New Draft · ⌘↩ to Save"
+            : isDirty
+                ? "Unsaved Changes · ⌘↩ to Save"
+                : "Click below to edit"
+        return HStack(spacing: Theme.Space.xs) {
+            HStack(spacing: 6) {
+                if isNew || isDirty {
+                    Circle()
+                        .fill(chrome.accent)
+                        .frame(width: 6, height: 6)
+                }
+                Text(statusKey)
+                    .font(.system(size: 12, weight: (isNew || isDirty) ? .medium : .regular))
+                    .foregroundStyle((isNew || isDirty) ? chrome.accent : chrome.tertiary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            HStack(spacing: 2) {
+                if !isNew {
+                    Button {
+                        onUse(initialItem)
+                    } label: {
+                        Text("Use")
+                            .font(.system(size: Theme.Toolbar.textSize, weight: .medium))
+                            .foregroundStyle(initialItem.isDisabled ? chrome.tertiary : chrome.text)
+                            .frame(height: Theme.Toolbar.height)
+                    }
+                    .buttonStyle(FlatActionStyle(chrome: chrome, inset: 8))
+                    .disabled(initialItem.isDisabled)
+                    .help(initialItem.isDisabled ? String(localized: "Enable this command before using it in a terminal.") : String(localized: "Open matching terminal and select this command"))
+                    .accessibilityIdentifier("quickCommands.library.use")
+
+                    FamilyMenu(items: {
+                        collections.map { destination in
+                            FamilyMenuItem(title: destination.title, action: {
+                                onCopyTo(initialItem, destination)
+                            })
+                        }
+                    }) {
+                        HStack(spacing: 3) {
+                            Text("Copy to")
+                            Image(systemName: "chevron.down").font(.system(size: 9))
+                        }
                         .font(.system(size: Theme.Toolbar.textSize, weight: .medium))
-                }
-                .foregroundStyle(chrome.text)
-                .frame(height: Theme.Toolbar.height)
-            }
-            .buttonStyle(FlatActionStyle(chrome: chrome, inset: Theme.Space.s))
-            .accessibilityIdentifier("quickCommands.library.edit")
+                        .foregroundStyle(chrome.text)
+                        .padding(.horizontal, 8)
+                        .frame(height: Theme.Toolbar.height)
+                    }
+                    .accessibilityIdentifier("quickCommands.library.copyToHost")
 
-            Button(action: onUse) {
-                HStack(spacing: Theme.Space.xs) {
-                    Image(systemName: "play")
-                        .font(Theme.Toolbar.iconFont)
-                    Text("Use in Terminal")
+                    Button {
+                        onDuplicate(initialItem)
+                    } label: {
+                        Text("Duplicate")
+                            .font(.system(size: Theme.Toolbar.textSize, weight: .medium))
+                            .foregroundStyle(chrome.text)
+                            .frame(height: Theme.Toolbar.height)
+                    }
+                    .buttonStyle(FlatActionStyle(chrome: chrome, inset: 8))
+                    .accessibilityIdentifier("quickCommands.library.duplicate")
+                }
+
+                Button {
+                    onCreateNew()
+                } label: {
+                    Text("Create")
                         .font(.system(size: Theme.Toolbar.textSize, weight: .semibold))
+                        .foregroundStyle(chrome.accent)
+                        .frame(height: Theme.Toolbar.height)
                 }
-                .foregroundStyle(item.isDisabled ? chrome.tertiary : chrome.accent)
-                .frame(height: Theme.Toolbar.height)
-            }
-            .buttonStyle(FlatActionStyle(chrome: chrome, inset: Theme.Space.s))
-            .disabled(item.isDisabled)
-            .help(item.isDisabled ? String(localized: "Enable this command before using it in a terminal.") : String(localized: "Open matching terminal and select this command"))
-            .accessibilityIdentifier("quickCommands.library.use")
+                .buttonStyle(FlatActionStyle(chrome: chrome, inset: 8))
+                .accessibilityIdentifier("quickCommands.library.create")
 
-            FamilyMenu(items: { detailOverflowActions }) {
-                Image(systemName: "ellipsis")
-                    .font(Theme.Toolbar.iconFont)
-                    .foregroundStyle(chrome.secondary)
-                    .frame(width: SidebarLayout.iconButtonSize, height: SidebarLayout.iconButtonSize)
-                    .contentShape(Rectangle())
+                if !isNew {
+                    FamilyMenu(items: { overflowActions }) {
+                        Image(systemName: "ellipsis")
+                            .font(Theme.Toolbar.iconFont)
+                            .foregroundStyle(chrome.secondary)
+                            .frame(width: SidebarLayout.iconButtonSize, height: SidebarLayout.iconButtonSize)
+                            .contentShape(Rectangle())
+                    }
+                    .help("More Actions")
+                    .accessibilityLabel(Text("More Actions"))
+                    .accessibilityIdentifier("quickCommands.library.detailActions")
+                }
             }
-            .help("More Actions")
-            .accessibilityLabel(Text("More Actions"))
-            .accessibilityIdentifier("quickCommands.library.detailActions")
         }
-        .padding(.horizontal, Theme.Space.m)
+        .padding(.horizontal, Theme.Space.xl)
         .padding(.top, 2)
         .frame(height: ShellLayout.compactHeaderHeight)
         .background(WindowDragArea().accessibilityHidden(true))
     }
 
-    private var detailOverflowActions: [FamilyMenuItem] {
+    private var overflowActions: [FamilyMenuItem] {
         [
-            FamilyMenuItem(title: String(localized: "Copy Command Text"), action: onCopyCommand),
-            FamilyMenuItem(title: String(localized: "Duplicate"), action: onDuplicate),
-            FamilyMenuItem(title: String(localized: "Copy to"), children: collections.map { destination in
-                FamilyMenuItem(title: destination.title, action: { onCopyTo(destination) })
-            }),
+            FamilyMenuItem(title: String(localized: "Copy Command Text"), action: { onCopyCommand(command) }),
             .separator,
-            FamilyMenuItem(title: item.isDisabled ? String(localized: "Enable") : String(localized: "Disable"), action: onToggleDisabled),
-            FamilyMenuItem(title: String(localized: "Delete…"), destructive: true, action: onDelete),
+            FamilyMenuItem(
+                title: initialItem.isDisabled ? String(localized: "Enable") : String(localized: "Disable"),
+                action: { onToggleDisabled(initialItem) }
+            ),
+            FamilyMenuItem(title: String(localized: "Delete…"), destructive: true, action: { onDelete(initialItem) }),
         ]
+    }
+
+    private var editableTitle: some View {
+        TextField("Command Name", text: $name)
+            .textFieldStyle(.plain)
+            .font(.system(size: 20, weight: .semibold))
+            .foregroundStyle(chrome.text)
+            .focused($isTitleFocused)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(
+                RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
+                    .fill(isTitleFocused
+                          ? (chrome.gradientControlFill(for: gradientStyle, isFocused: true) ?? chrome.elevated)
+                          : (titleHovered ? chrome.hoverFill : Color.clear))
+            )
+            .inputFocusRing(isTitleFocused)
+            .padding(.horizontal, -8)
+            .onHover { titleHovered = $0 }
+            .accessibilityIdentifier("quickCommands.library.title")
+    }
+
+    private var metadataPillRow: some View {
+        let pillFill = chrome.gradientControlFill(for: gradientStyle) ?? chrome.elevated
+        return HStack(spacing: 8) {
+            FamilyMenu(items: {
+                collections.map { destination in
+                    FamilyMenuItem(
+                        title: hostMenuTitle(destination),
+                        checked: targetCollection == destination,
+                        action: {
+                            let hostChanged = targetCollection != destination
+                            targetCollection = destination
+                            if destination == .common || hostChanged {
+                                directory = nil
+                                includesSubdirectories = false
+                            }
+                        }
+                    )
+                }
+            }, selection: true) {
+                HStack(spacing: 5) {
+                    Image(systemName: hostIcon(targetCollection))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(chrome.secondary)
+                    Text(verbatim: hostMenuTitle(targetCollection))
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(chrome.text)
+                        .lineLimit(1)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9))
+                        .foregroundStyle(chrome.secondary)
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .background(pillFill, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+            }
+            .accessibilityIdentifier("quickCommand.host")
+
+            if targetCollection != .common {
+                HStack(spacing: 4) {
+                    Button(action: chooseDirectory) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "folder")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(chrome.secondary)
+                            Text(verbatim: displayDirectoryText)
+                                .font(directory == nil ? .system(size: 12) : .system(size: 12, design: .monospaced))
+                                .foregroundStyle(directory == nil ? chrome.secondary : chrome.text)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(FamilyPlainButtonStyle())
+                    .accessibilityIdentifier("quickCommand.directory")
+
+                    if directory != nil {
+                        Button {
+                            directory = nil
+                            includesSubdirectories = false
+                        } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundStyle(chrome.secondary)
+                                .frame(width: 18, height: 18)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(FlatActionStyle(chrome: chrome))
+                        .help("Remove Directory Restriction")
+                        .accessibilityLabel(Text("Remove Directory Restriction"))
+                    }
+                }
+                .padding(.leading, 10)
+                .padding(.trailing, directory == nil ? 10 : 4)
+                .frame(height: 28)
+                .background(pillFill, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+
+                if directory != nil {
+                    Button {
+                        includesSubdirectories.toggle()
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: includesSubdirectories ? "checkmark.circle.fill" : "circle")
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(includesSubdirectories ? chrome.accent : chrome.secondary)
+                            Text("Includes Subfolders")
+                                .font(.system(size: 12, weight: includesSubdirectories ? .medium : .regular))
+                                .foregroundStyle(includesSubdirectories ? chrome.text : chrome.secondary)
+                                .lineLimit(1)
+                        }
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(pillFill, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(FamilyPlainButtonStyle())
+                    .help("Also show in subfolders")
+                }
+            }
+
+            if !isNew && !initialItem.isDisabled {
+                Button {
+                    onToggleDisabled(initialItem)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "eye.slash")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(chrome.secondary)
+                        Text("Disable")
+                            .font(.system(size: 12))
+                            .foregroundStyle(chrome.secondary)
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(pillFill, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(FamilyPlainButtonStyle())
+                .help(String(localized: "Hide from terminal sidebar without deleting"))
+                .accessibilityIdentifier("quickCommands.library.toggleDisabled")
+            }
+
+            Spacer(minLength: 0)
+        }
     }
 
     private func statusBanner(symbol: String, message: String, buttonTitle: String,
@@ -1101,391 +1423,90 @@ private struct QuickCommandDetailView: View {
         .background(colors.background, in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous))
     }
 
-    private var locationSection: some View {
-        VStack(alignment: .leading, spacing: Theme.Space.s) {
-            Text("Display Location")
-                .font(Theme.Font.sectionTitle)
-                .foregroundStyle(chrome.text)
-            VStack(alignment: .leading, spacing: 0) {
-                locationRow(label: String(localized: "Host"), value: hostValue, isMonospaced: false)
-                if item.scope != .all {
-                    locationRow(label: String(localized: "Directory"), value: directoryValue, isMonospaced: item.directory != nil)
+    private var editableCodeBlock: some View {
+        let gradientFill = chrome.gradientControlFill(for: gradientStyle, isFocused: commandFocused)
+        let palette = QuickCommandCodePalette(chrome: chrome, gradientFill: gradientFill)
+        let visibleLines = max(3, min(command.split(separator: "\n", maxSplits: 12, omittingEmptySubsequences: false).count, 12))
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous)
+        return HStack(alignment: .top, spacing: Theme.Space.xs) {
+            CommandLiteralEditor(
+                text: $command,
+                textColor: NSColor(palette.plain),
+                backgroundColor: .clear,
+                identifier: "quickCommands.library.code",
+                fontSize: 13.5,
+                syntaxPalette: palette,
+                onFocusChange: { commandFocused = $0 }
+            )
+            .frame(minHeight: max(68, CGFloat(visibleLines) * 22 + 16))
+            .padding(.vertical, 8)
+            .padding(.leading, 8)
+
+            Button {
+                onCopyCommand(command)
+                isCopied = true
+            } label: {
+                HStack(spacing: Theme.Space.xs) {
+                    Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
+                        .font(Theme.Toolbar.iconFont)
+                    Text(isCopied ? "Copied" : "Copy")
+                        .font(.system(size: Theme.Toolbar.textSize, weight: .medium))
                 }
-                if item.scope == .directory {
-                    locationRow(
-                        label: String(localized: "Subfolders"),
-                        value: item.includesSubdirectories ? String(localized: "Also Shown") : String(localized: "Not Shown"),
-                        isMonospaced: false
-                    )
-                }
-            }
-        }
-        .padding(.top, Theme.Space.xs)
-    }
-
-    private func locationRow(label: String, value: String, isMonospaced: Bool) -> some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: Theme.Space.l) {
-                Text(verbatim: label)
-                    .font(Theme.Font.body)
-                    .foregroundStyle(chrome.secondary)
-                    .frame(width: 84, alignment: .leading)
-                Text(verbatim: value)
-                    .font(isMonospaced ? .system(size: 13.5, design: .monospaced) : Theme.Font.body)
-                    .foregroundStyle(chrome.text)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.vertical, Theme.Space.s)
-            Divider().overlay(chrome.hairline)
-        }
-    }
-
-    private var hostValue: String {
-        switch owner {
-        case .common: return String(localized: "General (All Hosts)")
-        case .local: return String(localized: "This Mac")
-        case .host(let host): return host
-        }
-    }
-
-    private var directoryValue: String {
-        guard let dir = item.directory, !dir.isEmpty else { return String(localized: "Any Directory") }
-        return owner == .local ? LocalTerminal.displayPath(dir) : dir
-    }
-}
-
-/// 管理页右侧：编辑 / 新建命令表单；顶部只有「取消」「保存」，底部用一句话说明保存后的显示范围。
-private struct QuickCommandEditorView: View {
-    let initialItem: QuickCommand
-    @ObservedObject var window: WindowState
-    let collections: [QuickCommandCollection]
-    let onDirtyChange: (Bool) -> Void
-    let onSaved: (QuickCommand) -> Void
-    let onCancel: () -> Void
-
-    @State private var name: String
-    @State private var command: String
-    @State private var targetCollection: QuickCommandCollection
-    @State private var directoryText: String
-    @State private var includesSubdirectories: Bool
-    @State private var showOriginal = false
-    @State private var commandFocused = false
-    @State private var showsRemotePicker = false
-    @State private var isSaving = false
-    @State private var error: String?
-    @State private var saveTask: Task<Void, Never>?
-    @StateObject private var localPicker = NativeFolderPicker()
-
-    private let isNew: Bool
-    private let initialCollection: QuickCommandCollection
-    @Environment(\.windowChrome) private var chrome
-    @Environment(\.workspaceGradientStyle) private var gradientStyle
-
-    init(item: QuickCommand, window: WindowState, collections: [QuickCommandCollection],
-         onDirtyChange: @escaping (Bool) -> Void,
-         onSaved: @escaping (QuickCommand) -> Void,
-         onCancel: @escaping () -> Void) {
-        self.initialItem = item
-        self.window = window
-        self.collections = collections
-        self.onDirtyChange = onDirtyChange
-        self.onSaved = onSaved
-        self.onCancel = onCancel
-        let owner = QuickCommandCollection.owner(of: item)
-        self.initialCollection = owner
-        self.isNew = !QuickCommandStore.shared.commands.contains { $0.id == item.id }
-        _name = State(initialValue: item.alias)
-        _command = State(initialValue: item.command)
-        _targetCollection = State(initialValue: owner)
-        _directoryText = State(initialValue: item.directory ?? "")
-        _includesSubdirectories = State(initialValue: item.includesSubdirectories)
-    }
-
-    private var trimmedDirectory: String? {
-        let value = directoryText.trimmingCharacters(in: .whitespacesAndNewlines)
-        return value.isEmpty ? nil : value
-    }
-
-    private var isDirty: Bool {
-        if isNew {
-            return !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                || !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                || targetCollection != initialCollection
-                || trimmedDirectory != initialItem.directory
-                || includesSubdirectories != initialItem.includesSubdirectories
-        }
-        return name != initialItem.alias
-            || command != initialItem.command
-            || targetCollection != initialCollection
-            || trimmedDirectory != initialItem.directory
-            || includesSubdirectories != initialItem.includesSubdirectories
-    }
-
-    private var canSave: Bool {
-        !isSaving
-            && !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            topBar
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 16) {
-                    formRow(label: String(localized: "Name")) {
-                        CommandTextField(
-                            text: $name,
-                            placeholder: String(localized: "Command Name"),
-                            identifier: "quickCommands.library.title",
-                            font: .systemFont(ofSize: 14)
-                        )
-                        .frame(height: Theme.Control.height)
-                    }
-
-                    formRow(label: String(localized: "Command")) {
-                        VStack(alignment: .leading, spacing: Theme.Space.s) {
-                            commandEditorBox
-                            if !isNew && command != initialItem.command {
-                                Button(showOriginal ? String(localized: "Hide Original") : String(localized: "View Original")) {
-                                    showOriginal.toggle()
-                                }
-                                .buttonStyle(FlatActionStyle(chrome: chrome, inset: Theme.Space.xs))
-                                .font(.system(size: Theme.Toolbar.textSize))
-                                .foregroundStyle(chrome.secondary)
-
-                                if showOriginal {
-                                    Text(verbatim: initialItem.command)
-                                        .font(.system(size: 13.5, design: .monospaced))
-                                        .foregroundStyle(chrome.secondary)
-                                        .textSelection(.enabled)
-                                        .frame(maxWidth: .infinity, alignment: .leading)
-                                        .padding(Theme.Space.m)
-                                        .background(
-                                            chrome.gradientControlFill(for: gradientStyle) ?? chrome.elevated,
-                                            in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                                        )
-                                }
-                            }
-                        }
-                    }
-
-                    formRow(label: String(localized: "Host")) {
-                        FamilyMenu(items: {
-                            collections.map { destination in
-                                FamilyMenuItem(
-                                    title: hostMenuTitle(destination),
-                                    checked: targetCollection == destination,
-                                    action: {
-                                        let hostChanged = targetCollection != destination
-                                        targetCollection = destination
-                                        if destination == .common || hostChanged {
-                                            directoryText = ""
-                                            includesSubdirectories = false
-                                        }
-                                    }
-                                )
-                            }
-                        }, selection: true) {
-                            HStack(spacing: Theme.Space.s) {
-                                Image(systemName: hostIcon(targetCollection))
-                                    .font(Theme.Toolbar.iconFont)
-                                    .foregroundStyle(chrome.secondary)
-                                Text(verbatim: hostMenuTitle(targetCollection))
-                                    .font(Theme.Font.body)
-                                    .foregroundStyle(chrome.text)
-                                    .lineLimit(1)
-                                Image(systemName: "chevron.down")
-                                    .font(.system(size: 11, weight: .medium))
-                                    .foregroundStyle(chrome.secondary)
-                            }
-                            .padding(.horizontal, Theme.Space.m)
-                            .frame(height: Theme.Control.height)
-                            .background(
-                                chrome.gradientControlFill(for: gradientStyle) ?? chrome.elevated,
-                                in: RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-                            )
-                        }
-                        .accessibilityIdentifier("quickCommand.host")
-                    }
-
-                    if targetCollection != .common {
-                        formRow(label: String(localized: "Directory")) {
-                            VStack(alignment: .leading, spacing: Theme.Space.s) {
-                                HStack(spacing: Theme.Space.s) {
-                                    CommandTextField(
-                                        text: $directoryText,
-                                        placeholder: String(localized: "Any Directory (leave empty for whole host)"),
-                                        identifier: "quickCommand.directory",
-                                        font: .monospacedSystemFont(ofSize: 13.5, weight: .regular)
-                                    )
-                                    .frame(height: Theme.Control.height)
-
-                                    Button(String(localized: "Choose…"), action: chooseDirectory)
-                                        .font(.system(size: Theme.Toolbar.textSize, weight: .medium))
-                                        .buttonStyle(FamilyButtonStyle(kind: .secondary))
-
-                                    if trimmedDirectory != nil {
-                                        Button(String(localized: "Clear")) {
-                                            directoryText = ""
-                                            includesSubdirectories = false
-                                        }
-                                        .font(.system(size: Theme.Toolbar.textSize, weight: .medium))
-                                        .foregroundStyle(chrome.secondary)
-                                        .frame(height: Theme.Toolbar.height)
-                                        .buttonStyle(FlatActionStyle(chrome: chrome, inset: Theme.Space.s))
-                                    }
-                                }
-
-                                if trimmedDirectory != nil {
-                                    Toggle(isOn: $includesSubdirectories) {
-                                        Text("Also show in subfolders")
-                                            .font(Theme.Font.body)
-                                            .foregroundStyle(chrome.text)
-                                    }
-                                    .toggleStyle(.checkbox)
-                                }
-                            }
-                        }
-                    }
-
-                    formRow(label: "") {
-                        VStack(alignment: .leading, spacing: Theme.Space.m) {
-                            Divider().overlay(chrome.hairline)
-                            scopeSummaryText
-                                .font(Theme.Font.body)
-                                .foregroundStyle(chrome.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                            if let error {
-                                Text(verbatim: error)
-                                    .font(Theme.Font.body)
-                                    .foregroundStyle(chrome.danger)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .padding(.top, Theme.Space.xs)
-                    }
-                }
-                .padding(.horizontal, Theme.Space.xl)
-                .padding(.top, Theme.Space.m)
-                .padding(.bottom, Theme.Space.xl)
-                .frame(maxWidth: 740, alignment: .leading)
-            }
-            .disabled(isSaving)
-        }
-        .background(NativeFolderPickerAnchor(picker: localPicker))
-        .familySheet(isPresented: $showsRemotePicker, width: SheetLayout.commandFolderPicker,
-                     height: SheetLayout.commandFolderPickerHeight) {
-            if let host = targetCollection.host {
-                QuickCommandRemoteFolderPicker(host: host, directory: trimmedDirectory, onClose: { showsRemotePicker = false }) {
-                    directoryText = $0
-                    showsRemotePicker = false
-                }
-            }
-        }
-        .onAppear {
-            onDirtyChange(isDirty)
-            updateSaveHandler()
-        }
-        .onDisappear {
-            saveTask?.cancel()
-            window.commandLibrarySaveHandler = nil
-        }
-        .onChange(of: isDirty) { _, dirty in
-            onDirtyChange(dirty)
-            updateSaveHandler()
-        }
-        .onChange(of: canSave) { _, _ in
-            updateSaveHandler()
-        }
-        .onChange(of: directoryText) { _, _ in error = nil }
-    }
-
-    private var topBar: some View {
-        HStack(spacing: Theme.Space.xs) {
-            Text(isNew ? "New Command" : "Edit Command")
-                .font(Theme.Font.sectionTitle)
-                .foregroundStyle(chrome.text)
-            Spacer(minLength: Theme.Space.s)
-            if isSaving {
-                ProgressView().controlSize(.small)
-            }
-            Button(action: onCancel) {
-                Text("Cancel")
-                    .font(.system(size: Theme.Toolbar.textSize, weight: .medium))
-                    .foregroundStyle(chrome.secondary)
-                    .frame(height: Theme.Toolbar.height)
+                .foregroundStyle(isCopied ? chrome.accent : chrome.secondary)
+                .frame(height: Theme.Control.compactHeight)
             }
             .buttonStyle(FlatActionStyle(chrome: chrome, inset: Theme.Space.s))
-            .keyboardShortcut(.cancelAction)
+            .padding(.top, Theme.Space.s)
+            .padding(.trailing, Theme.Space.s)
+            .help(isCopied ? String(localized: "Copied") : String(localized: "Copy Command Text"))
+            .accessibilityLabel(Text(isCopied ? "Copied" : "Copy Command Text"))
+            .accessibilityIdentifier("quickCommands.library.copy")
+        }
+        .background(palette.background, in: shape)
+        .inputFocusRing(commandFocused, cornerRadius: Theme.Radius.row)
+    }
+
+    private var dirtyActionBar: some View {
+        HStack(spacing: 8) {
+            if !isNew {
+                Button(showOriginal ? "Hide Original" : "View Original") {
+                    showOriginal.toggle()
+                }
+                .buttonStyle(FlatActionStyle(chrome: chrome, inset: 6))
+                .font(Theme.Font.rowMeta)
+                .foregroundStyle(chrome.secondary)
+            }
+            Spacer(minLength: 0)
+            if isSaving { ProgressView().controlSize(.small) }
+            Button(isNew ? "Cancel" : "Revert") {
+                if isNew {
+                    onCancelNew()
+                } else {
+                    name = initialItem.alias
+                    command = initialItem.command
+                    targetCollection = initialCollection
+                    directory = initialItem.directory
+                    includesSubdirectories = initialItem.includesSubdirectories
+                    showOriginal = false
+                    error = nil
+                }
+            }
+            .buttonStyle(FamilyButtonStyle(kind: .secondary))
+            .controlSize(.small)
             .accessibilityIdentifier("quickCommand.cancel")
 
-            Button(action: save) {
-                Text("Save")
-                    .font(.system(size: Theme.Toolbar.textSize, weight: .semibold))
-                    .foregroundStyle(canSave ? chrome.accent : chrome.tertiary)
-                    .frame(height: Theme.Toolbar.height)
-            }
-            .buttonStyle(FlatActionStyle(chrome: chrome, inset: Theme.Space.s))
-            .keyboardShortcut(.return, modifiers: .command)
-            .disabled(!canSave)
-            .accessibilityIdentifier("quickCommand.save")
-        }
-        .padding(.horizontal, Theme.Space.m)
-        .padding(.top, 2)
-        .frame(height: ShellLayout.compactHeaderHeight)
-        .background(WindowDragArea().accessibilityHidden(true))
-    }
-
-    private func formRow<Content: View>(label: String, @ViewBuilder content: () -> Content) -> some View {
-        HStack(alignment: .top, spacing: Theme.Space.l) {
-            Text(verbatim: label)
-                .font(Theme.Font.body)
-                .foregroundStyle(chrome.secondary)
-                .frame(width: 64, alignment: .leading)
-                .padding(.top, label.isEmpty ? 0 : 6)
-            content()
-                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(isNew ? "Create Command" : "Save Changes", action: save)
+                .buttonStyle(FamilyButtonStyle(kind: .primary))
+                .controlSize(.small)
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(!canSave)
+                .accessibilityIdentifier("quickCommand.save")
         }
     }
 
-    private var commandEditorBox: some View {
-        let visibleLines = max(4, min(command.split(separator: "\n", maxSplits: 12, omittingEmptySubsequences: false).count, 12))
-        let shape = RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
-        let fill = chrome.gradientControlFill(for: gradientStyle, isFocused: commandFocused)
-            ?? (commandFocused ? chrome.sidebarBackground : chrome.elevated)
-        return CommandLiteralEditor(
-            text: $command,
-            textColor: NSColor(chrome.text),
-            backgroundColor: .clear,
-            identifier: "quickCommand.script",
-            onFocusChange: { commandFocused = $0 }
-        )
-        .frame(minHeight: max(96, CGFloat(visibleLines) * 22 + 16))
-        .padding(Theme.Space.xs)
-        .background(fill, in: shape)
-        .inputFocusRing(commandFocused, cornerRadius: Theme.Radius.control)
-    }
-
-    private var scopeSummaryText: Text {
-        if targetCollection == .common {
-            return Text("After saving: Shown in the terminal sidebar on all hosts and folders.")
-        }
-        let hostText = Text(verbatim: targetCollection.title)
-            .fontWeight(.semibold)
-            .foregroundColor(chrome.text)
-        guard let dir = trimmedDirectory else {
-            return Text("After saving: Shown in the terminal sidebar in any folder on \(hostText).")
-        }
-        let displayDir = targetCollection == .local ? LocalTerminal.displayPath(dir) : dir
-        let dirText = Text(verbatim: displayDir)
-            .fontWeight(.semibold)
-            .foregroundColor(chrome.text)
-        if includesSubdirectories {
-            return Text("After saving: Shown in the terminal sidebar when \(hostText) is in \(dirText) or its subfolders.")
-        }
-        return Text("After saving: Shown in the terminal sidebar when \(hostText) is in \(dirText).")
+    private var displayDirectoryText: String {
+        guard let directory, !directory.isEmpty else { return String(localized: "Any Directory") }
+        return targetCollection == .local ? LocalTerminal.displayPath(directory) : directory
     }
 
     private func hostMenuTitle(_ collection: QuickCommandCollection) -> String {
@@ -1514,10 +1535,10 @@ private struct QuickCommandEditorView: View {
     private func chooseDirectory() {
         if targetCollection == .local {
             let home = FileManager.default.homeDirectoryForCurrentUser.path
-            let startingDirectory = trimmedDirectory.flatMap { ExternalOpen.validatedDirectory($0) } ?? home
+            let startingDirectory = directory.flatMap { ExternalOpen.validatedDirectory($0) } ?? home
             localPicker.present(directory: startingDirectory, prompt: String(localized: "Choose…"),
                                 allowsMultipleSelection: false) { urls in
-                if let url = urls.first { directoryText = url.path }
+                if let url = urls.first { directory = url.path }
             }
         } else {
             showsRemotePicker = true
@@ -1535,12 +1556,12 @@ private struct QuickCommandEditorView: View {
             next.directory = nil
             next.includesSubdirectories = false
         case .local:
-            next.scope = trimmedDirectory == nil ? .local : .directory
-            next.directory = next.scope == .directory ? trimmedDirectory : nil
+            next.scope = directory == nil ? .local : .directory
+            next.directory = next.scope == .directory ? directory : nil
             next.includesSubdirectories = next.scope == .directory ? includesSubdirectories : false
         case .host:
-            next.scope = trimmedDirectory == nil ? .host : .directory
-            next.directory = next.scope == .directory ? trimmedDirectory : nil
+            next.scope = directory == nil ? .host : .directory
+            next.directory = next.scope == .directory ? directory : nil
             next.includesSubdirectories = next.scope == .directory ? includesSubdirectories : false
         }
         return next
@@ -1691,7 +1712,7 @@ private struct QuickCommandBatchTransferPane: View {
                     .padding(.horizontal, Theme.Space.xl)
                     .padding(.top, Theme.Space.m)
                     .padding(.bottom, Theme.Space.xl)
-                    .frame(maxWidth: 740, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
@@ -1970,8 +1991,8 @@ private struct CommandLibraryRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.leading, Theme.Space.m)
-            .padding(.trailing, showsCheckbox ? Theme.Space.m : 30)
+            .padding(.leading, 10)
+            .padding(.trailing, showsCheckbox ? 10 : 30)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
             .contentShape(Rectangle())

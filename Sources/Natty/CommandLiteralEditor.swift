@@ -87,9 +87,11 @@ struct CommandLiteralEditor: NSViewRepresentable {
     var identifier: String
     var editor: CommandLiteralTextView? = nil
     var isReadOnly = false
+    var fontSize: CGFloat = 13.5
+    var syntaxPalette: QuickCommandCodePalette? = nil
     var onFocusChange: ((Bool) -> Void)? = nil
 
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
+    func makeCoordinator() -> Coordinator { Coordinator(text: $text, fontSize: fontSize, syntaxPalette: syntaxPalette) }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -116,6 +118,8 @@ struct CommandLiteralEditor: NSViewRepresentable {
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.text = $text
+        context.coordinator.fontSize = fontSize
+        context.coordinator.syntaxPalette = syntaxPalette
         guard let editor = scroll.documentView as? CommandLiteralTextView else { return }
         editor.isEditable = isEnabled && !isReadOnly
         editor.onFocusChange = onFocusChange
@@ -126,14 +130,83 @@ struct CommandLiteralEditor: NSViewRepresentable {
         editor.drawsBackground = backgroundColor.alphaComponent > 0
         scroll.backgroundColor = backgroundColor
         scroll.drawsBackground = backgroundColor.alphaComponent > 0
+        if let palette = syntaxPalette {
+            Self.applySyntaxHighlighting(to: editor, palette: palette, fontSize: fontSize)
+        }
+    }
+
+    static func applySyntaxHighlighting(to editor: NSTextView, palette: QuickCommandCodePalette, fontSize: CGFloat) {
+        guard !editor.hasMarkedText(), let storage = editor.textStorage else { return }
+        let content = editor.string
+        let baseFont = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        let mediumFont = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .medium)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 4
+        let plainColor = NSColor(palette.plain)
+
+        editor.typingAttributes = [
+            .font: baseFont,
+            .foregroundColor: plainColor,
+            .paragraphStyle: paragraph,
+        ]
+
+        let fullRange = NSRange(location: 0, length: (content as NSString).length)
+        storage.beginEditing()
+        storage.setAttributes([
+            .font: baseFont,
+            .foregroundColor: plainColor,
+            .paragraphStyle: paragraph,
+        ], range: fullRange)
+
+        if content.utf8.count <= QuickCommandLexer.highlightByteLimit {
+            let nsContent = content as NSString
+            var lineStart = 0
+            while lineStart < nsContent.length {
+                let lineRange = nsContent.lineRange(for: NSRange(location: lineStart, length: 0))
+                let lineText = nsContent.substring(with: lineRange)
+                let trimmedLine: String
+                if lineText.hasSuffix("\r\n") {
+                    trimmedLine = String(lineText.dropLast(2))
+                } else if lineText.hasSuffix("\n") || lineText.hasSuffix("\r") {
+                    trimmedLine = String(lineText.dropLast())
+                } else {
+                    trimmedLine = lineText
+                }
+                var offset = lineRange.location
+                for token in QuickCommandLexer.tokenizeLine(trimmedLine) {
+                    let length = (token.text as NSString).length
+                    if length > 0, offset + length <= nsContent.length {
+                        let range = NSRange(location: offset, length: length)
+                        let color = NSColor(palette.color(for: token.role))
+                        let font = (token.role == .command || token.role == .flagValue) ? mediumFont : baseFont
+                        storage.addAttributes([
+                            .foregroundColor: color,
+                            .font: font,
+                        ], range: range)
+                    }
+                    offset += length
+                }
+                lineStart = NSMaxRange(lineRange)
+            }
+        }
+        storage.endEditing()
     }
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var text: Binding<String>
-        init(text: Binding<String>) { self.text = text }
+        var fontSize: CGFloat
+        var syntaxPalette: QuickCommandCodePalette?
+        init(text: Binding<String>, fontSize: CGFloat, syntaxPalette: QuickCommandCodePalette?) {
+            self.text = text
+            self.fontSize = fontSize
+            self.syntaxPalette = syntaxPalette
+        }
         func textDidChange(_ notification: Notification) {
             guard let editor = notification.object as? NSTextView, !editor.hasMarkedText() else { return }
             text.wrappedValue = editor.string
+            if let palette = syntaxPalette {
+                CommandLiteralEditor.applySyntaxHighlighting(to: editor, palette: palette, fontSize: fontSize)
+            }
         }
     }
 }
