@@ -4,6 +4,7 @@ import AppKit
 @main enum TerminalReconnectTests {
     @MainActor static func main() {
         policyAndFailureClassification()
+        TerminalReconnectTests.sharedConnectionFailures()
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let model = AppModel()
@@ -161,7 +162,7 @@ import AppKit
         let delays = (0...7).compactMap { SSHReconnectPolicy.delay(after: $0, age: 0, failure: .timeout) }
         expect(delays == [1, 3, 8, 15, 30, 60, 60, 300], "网络故障应先快速重试再降低频率")
         expect(SSHReconnectPolicy.delay(after: 8, age: 1700, failure: .reset) == nil, "不能跨越本轮重试上限")
-        for cause in [SSHFailure.unknown, .signal, .helper] {
+        for cause in [SSHFailure.unknown, .sharedConnectionClosed, .signal, .helper] {
             expect(SSHReconnectPolicy.delay(after: 3, age: 60, failure: cause) == nil, "无明确网络证据时限制重试次数")
         }
         for cause in [SSHFailure.authentication, .hostKey, .configuration, .remoteCommand] {
@@ -185,6 +186,27 @@ import AppKit
         expect(resolved.hasRemoteCommand && SSHNetworkPath.address(for: resolved) == nil, "跳板机目标不直接探测")
         expect(SSHConnectionSettings.options(resolved, automatic: true, hasExplicitKeepalive: false).isEmpty,
                "用户已有超时和保活配置不能被覆盖")
+    }
+
+    static func sharedConnectionFailures() {
+        var parser = SSHFailureClassifier()
+        parser.receive(Data("\u{1B}[32m$ \u{1B}[0mShared con".utf8), shell: true)
+        parser.receive(Data("nection to 2001:db8::1 closed.\r\n".utf8), shell: false)
+        expect(parser.interruption(code: 255, elapsed: 3600) == .sharedConnectionClosed,
+               "彩色提示符后分段到达的共享连接关闭应单独识别")
+        expect(parser.interruption(code: nil, elapsed: 3600) == .signal, "共享连接提示不覆盖进程信号")
+        parser.receive(Data("mux_client_request_session: read from master failed: Broken pipe\r\n".utf8), shell: true)
+        expect(parser.failure == .sharedConnectionClosed, "识别 OpenSSH 复用通道读取失败")
+        parser.receive(Data("example: Shared connection to demo closed.\r\n".utf8), shell: true)
+        expect(parser.failure == nil, "普通输出中引用的关闭文本不算故障")
+        parser.receive(Data("Timeout, server demo not responding.\r\nShared connection to demo closed.\r\n".utf8), shell: true)
+        expect(parser.failure == .timeout, "保留共享连接关闭前明确的超时证据")
+        var login = SSHFailureClassifier()
+        login.receive(Data("Shared connection to demo closed.\r\n".utf8), shell: false)
+        let early = login.interruption(code: 255, elapsed: 0.1)
+        expect(early.isSharedConnectionClosed && !early.canRetry, "识别快速退出的共享连接，保留登录失败保护")
+        login.receive(Data("Host key verification failed.\r\nShared connection to demo closed.\r\n".utf8), shell: false)
+        expect(login.failure == .hostKey, "共享连接关闭不能掩盖主机密钥异常")
     }
 
     @MainActor static func monitorTransitions() {

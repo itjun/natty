@@ -28,8 +28,13 @@ struct SSHDiagnostic: Codable, Identifiable {
     let attempt: Int?
     let elapsed: Int?
     var line: String {
-        var parts = [time.formatted(date: .abbreviated, time: .standard), event.title]
-        if let failure { parts.append(failure.title) }
+        var parts = [time.formatted(date: .abbreviated, time: .standard)]
+        if event == .interrupted, let failure, failure.isSharedConnectionClosed || failure == .reset {
+            parts.append(failure.title)
+        } else {
+            parts.append(event.title)
+            if let failure { parts.append(failure.title) }
+        }
         if let exit { parts.append("exit \(exit)") }
         if let signal { parts.append("signal \(signal)") }
         if let attempt, attempt > 0 { parts.append("#\(attempt)") }

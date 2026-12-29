@@ -705,6 +705,22 @@
         }
       }
     },
+    "Shared SSH connection closed": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shared SSH connection closed"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "SSH 共享连接已断开"
+          }
+        }
+      }
+    },
     "SSH": {
       "localizations": {
         "en": {

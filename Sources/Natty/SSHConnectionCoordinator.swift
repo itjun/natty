@@ -269,9 +269,10 @@ final class SSHConnectionCoordinator {
             return
         }
         if item.isCustomCommand && item.failure.canRetry { item.failure = .remoteCommand }
-        if item.failure == .unknown {
-            if tab.connectionNotice == .authenticating { item.failure = .authentication }
-            else if network?.isAvailable == false { item.failure = .offline }
+        if tab.connectionNotice == .authenticating && (item.failure == .unknown || item.failure.isSharedConnectionClosed) {
+            item.failure = .authentication
+        } else if item.failure == .unknown && network?.isAvailable == false {
+            item.failure = .offline
         }
         let attempts = item.recoveryPending ? 0 : tab.reconnectAttempts
         if item.since == nil || item.recoveryPending { item.since = Date() }

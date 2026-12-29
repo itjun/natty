@@ -60,7 +60,7 @@ enum SSHReconnectPolicy {
     static func delay(after attempts: Int, age: TimeInterval, failure: SSHFailure) -> TimeInterval? {
         guard failure.canRetry, attempts >= 0 else { return nil }
         // 无可靠证据时只尝试三次，避免反复认证和错误配置循环。
-        if failure == .unknown || failure == .signal || failure == .helper {
+        if failure == .unknown || failure == .sharedConnectionClosed || failure == .signal || failure == .helper {
             guard attempts < 3 else { return nil }
         }
         let delay = attempts < delays.count ? delays[attempts] : 300
