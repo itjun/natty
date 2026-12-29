@@ -25,6 +25,7 @@ struct QuickCommandSidebar: View {
     @State private var searchQuery = ""
     @State private var collapsedCategories: Set<QuickCommandSidebarCategory> = []
     @State private var localError: String?
+    @State private var measuredDetailCodeHeight: CGFloat = 20
     @FocusState private var isListFocused: Bool
     private static let listSpacing: CGFloat = 4
     private static let listInset: CGFloat = 8
@@ -80,33 +81,35 @@ struct QuickCommandSidebar: View {
     }
 
     var body: some View {
-        browseBody
-            .foregroundStyle(chrome.text)
-            .background(gradientStyle == .solid ? chrome.auxiliarySidebarBackground : Color.clear)
-            .environment(\.workspaceGradientStyle, gradientStyle)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("quickCommands.pane." + tabID.uuidString)
-            .onChange(of: visibleCommands.map(\.id), initial: true) { _, ids in
-                if let selectedCommandID, ids.contains(selectedCommandID) { return }
-                selectedCommandID = ids.first
-            }
-            .onChange(of: context.sessionID) { _, _ in
-                execution.error = nil
-                localError = nil
-            }
-            .task(id: copiedCommandID) {
-                guard copiedCommandID != nil else { return }
-                do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
-                copiedCommandID = nil
-            }
-            .task(id: filledCommandID) {
-                guard filledCommandID != nil else { return }
-                do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
-                filledCommandID = nil
-            }
+        GeometryReader { geometry in
+            browseBody(in: geometry)
+        }
+        .foregroundStyle(chrome.text)
+        .background(gradientStyle == .solid ? chrome.auxiliarySidebarBackground : Color.clear)
+        .environment(\.workspaceGradientStyle, gradientStyle)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("quickCommands.pane." + tabID.uuidString)
+        .onChange(of: visibleCommands.map(\.id), initial: true) { _, ids in
+            if let selectedCommandID, ids.contains(selectedCommandID) { return }
+            selectedCommandID = ids.first
+        }
+        .onChange(of: context.sessionID) { _, _ in
+            execution.error = nil
+            localError = nil
+        }
+        .task(id: copiedCommandID) {
+            guard copiedCommandID != nil else { return }
+            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+            copiedCommandID = nil
+        }
+        .task(id: filledCommandID) {
+            guard filledCommandID != nil else { return }
+            do { try await Task.sleep(for: .seconds(1.5)) } catch { return }
+            filledCommandID = nil
+        }
     }
 
-    private var browseBody: some View {
+    private func browseBody(in geometry: GeometryProxy) -> some View {
         let sections = numberedSections
         let allItems = visibleCommands
         let isSearching = !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -159,8 +162,7 @@ struct QuickCommandSidebar: View {
                                         if !collapsedCategories.insert(section.category).inserted {
                                             collapsedCategories.remove(section.category)
                                         }
-                                    },
-                                    onAdd: { openNewCommandInLibrary(in: section.category) }
+                                    }
                                 )
                                 .padding(.top, section.category == sections.first?.category ? 0 : 12)
                                 if !isCollapsed {
@@ -186,6 +188,11 @@ struct QuickCommandSidebar: View {
             .focusEffectDisabled()
             .focused($isListFocused)
             .onKeyPress(keys: [.upArrow, .downArrow, .escape], phases: [.down, .repeat], action: handleKey)
+
+            if let item = allItems.first(where: { $0.id == selectedCommandID }) {
+                let maxCodeHeight = min(180, max(48, geometry.size.height * 0.34))
+                commandDetailsFooter(item, maxCodeHeight: maxCodeHeight)
+            }
         }
         .contentShape(Rectangle())
         .onTapGesture {
@@ -497,22 +504,131 @@ struct QuickCommandSidebar: View {
 
     private func commandRow(_ item: QuickCommand, number: Int) -> some View {
         QuickCommandSidebarRow(
-            tabID: tabID,
             item: item,
             number: number,
             isSelected: selectedCommandID == item.id,
-            isFilled: filledCommandID == item.id,
-            isCopied: copiedCommandID == item.id,
             isKeyboardTarget: isListFocused && isKeyboardSelection && selectedCommandID == item.id,
             allowsReordering: allowsReordering,
             select: { selectCommand(item) },
             onDoubleClick: { executeOrFill(item) },
-            onFill: { fill(item) },
-            onCopy: { copy(item) },
-            onEdit: { openEditInLibrary(item) },
             onReorder: reorderCommand,
             actions: { rowActions(item) }
         )
+    }
+
+    private func commandDetailsFooter(_ item: QuickCommand, maxCodeHeight: CGFloat) -> some View {
+        let surfaceFill: Color = gradientStyle == .solid ? chrome.hoverFill.opacity(0.35) : .clear
+        let palette = QuickCommandCodePalette(
+            chrome: chrome,
+            gradientFill: gradientStyle == .solid ? chrome.auxiliarySidebarBackground : chrome.gradientControlFill(for: gradientStyle)
+        )
+        let isFilled = filledCommandID == item.id
+        let isCopied = copiedCommandID == item.id
+        return VStack(alignment: .leading, spacing: 0) {
+            Rectangle()
+                .fill(chrome.hairline)
+                .frame(height: 0.5)
+
+            VStack(alignment: .leading, spacing: Theme.Space.s) {
+                HStack(alignment: .center, spacing: Theme.Space.xs) {
+                    Text(verbatim: item.alias)
+                        .font(Theme.Font.row)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(chrome.text)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Button {
+                        openEditInLibrary(item)
+                    } label: {
+                        HStack(spacing: Theme.Space.xs) {
+                            Image(systemName: "pencil")
+                                .font(Theme.Toolbar.iconFont)
+                            Text("Edit")
+                                .font(.system(size: Theme.Toolbar.textSize, weight: .medium))
+                        }
+                        .foregroundStyle(chrome.secondary)
+                        .frame(height: Theme.Control.compactHeight)
+                    }
+                    .buttonStyle(FlatActionStyle(chrome: chrome, inset: Theme.Space.xs))
+                    .help(String(localized: "Edit in Command Library"))
+                    .accessibilityIdentifier("quickCommands.edit." + item.id.uuidString)
+                }
+
+                ScrollView(showsIndicators: false) {
+                    Text(QuickCommandCodePalette.attributedCommand(item.command, palette: palette, fontSize: 13))
+                        .lineSpacing(3)
+                        .textSelection(.enabled)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("quickCommands.code." + item.id.uuidString)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measuredDetailCodeHeight = $0 }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: min(max(measuredDetailCodeHeight, 20), maxCodeHeight))
+                .id(item.id)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("quickCommands.preview." + tabID.uuidString)
+
+                HStack(spacing: Theme.Space.xs) {
+                    Button { fill(item) } label: {
+                        HStack(spacing: Theme.Space.xs) {
+                            Image(systemName: isFilled ? "checkmark" : "arrow.right.to.line")
+                                .font(Theme.Toolbar.iconFont)
+                                .frame(width: 14)
+                                .contentTransition(.opacity)
+                                .animation(isMotionReduced ? nil : Theme.Motion.glide(Theme.Motion.selection), value: isFilled)
+                            ZStack(alignment: .leading) {
+                                Text("Fill in Terminal").opacity(isFilled ? 0 : 1)
+                                Text("Filled").opacity(isFilled ? 1 : 0)
+                            }
+                            .font(.system(size: Theme.Toolbar.textSize, weight: .medium))
+                        }
+                        .foregroundStyle(chrome.accent)
+                        .frame(height: Theme.Control.compactHeight)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(isFilled ? Text("Filled") : Text("Fill in Terminal"))
+                    }
+                    .buttonStyle(FlatActionStyle(chrome: chrome, inset: Theme.Space.s))
+                    .help(String(localized: "Insert into terminal prompt without running"))
+                    .accessibilityIdentifier("quickCommands.fill." + item.id.uuidString)
+
+                    Button { copy(item) } label: {
+                        HStack(spacing: Theme.Space.xs) {
+                            Image(systemName: isCopied ? "checkmark" : "doc.on.doc")
+                                .font(Theme.Toolbar.iconFont)
+                                .frame(width: 14)
+                                .contentTransition(.opacity)
+                                .animation(isMotionReduced ? nil : Theme.Motion.glide(Theme.Motion.selection), value: isCopied)
+                            ZStack(alignment: .leading) {
+                                Text("Copy").opacity(isCopied ? 0 : 1)
+                                Text("Copied").opacity(isCopied ? 1 : 0)
+                            }
+                            .font(.system(size: Theme.Toolbar.textSize, weight: .medium))
+                        }
+                        .foregroundStyle(isCopied ? chrome.accent : chrome.secondary)
+                        .frame(height: Theme.Control.compactHeight)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(isCopied ? Text("Copied") : Text("Copy"))
+                    }
+                    .buttonStyle(FlatActionStyle(chrome: chrome, inset: Theme.Space.s))
+                    .help(String(localized: "Copy Command Text"))
+                    .accessibilityIdentifier("quickCommands.copy." + item.id.uuidString)
+
+                    Spacer(minLength: 0)
+                }
+                .padding(.leading, -Theme.Space.s)
+            }
+            .padding(.horizontal, Theme.Space.m)
+            .padding(.top, Theme.Space.m)
+            .padding(.bottom, Theme.Space.m)
+            .background(surfaceFill)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("quickCommands.codeBlock." + tabID.uuidString)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("quickCommands.details." + tabID.uuidString)
     }
 }
 
@@ -523,7 +639,6 @@ private struct QuickCommandSidebarCategoryHeader: View {
     let count: Int
     let isCollapsed: Bool
     let onToggle: () -> Void
-    let onAdd: () -> Void
     @Environment(\.windowChrome) private var chrome
     @State private var isHovered = false
 
@@ -554,19 +669,6 @@ private struct QuickCommandSidebarCategoryHeader: View {
             }
             .buttonStyle(FamilyPlainButtonStyle())
 
-            Button(action: onAdd) {
-                Image(systemName: "plus")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(chrome.secondary)
-                    .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(FlatActionStyle(chrome: chrome))
-            .opacity(isHovered ? 1 : 0)
-            .allowsHitTesting(isHovered)
-            .help(String(format: String(localized: "New command in %@"), title))
-            .accessibilityLabel(Text(String(format: String(localized: "New command in %@"), title)))
-
             Text(verbatim: String(count))
                 .font(Theme.Font.rowMeta)
                 .monospacedDigit()
@@ -582,67 +684,32 @@ private struct QuickCommandSidebarCategoryHeader: View {
 }
 
 private struct QuickCommandSidebarRow: View {
-    let tabID: UUID
     let item: QuickCommand
     let number: Int
     let isSelected: Bool
-    let isFilled: Bool
-    let isCopied: Bool
     let isKeyboardTarget: Bool
     let allowsReordering: Bool
     let select: () -> Void
     let onDoubleClick: () -> Void
-    let onFill: () -> Void
-    let onCopy: () -> Void
-    let onEdit: () -> Void
     let onReorder: (UUID, UUID, Bool) -> Void
     let actions: () -> [FamilyMenuItem]
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityVoiceOverEnabled) private var isVoiceOverEnabled
     @Environment(\.windowChrome) private var chrome
-    @Environment(\.workspaceGradientStyle) private var gradientStyle
     @Environment(\.controlActiveState) private var controlActiveState
     @FocusState private var isMenuFocused: Bool
     @State private var isHovered = false
     @State private var isMenuOpen = false
-    @State private var measuredCodeHeight: CGFloat = 20
 
     var body: some View {
         let isActive = controlActiveState != .inactive
         let rowChrome = chrome.auxiliaryRowChrome(isSelected: isSelected, isActive: isActive)
         let selectedFill = chrome.auxiliarySelection(isActive: isActive)
             .opacity(reduceTransparency || contrast == .increased ? 1 : 0.88)
-        let shape = RoundedRectangle(cornerRadius: isSelected ? Theme.Radius.row : Theme.Radius.control, style: .continuous)
-        VStack(alignment: .leading, spacing: 0) {
-            headerRow(rowChrome: rowChrome)
-            if isSelected {
-                inlineExpandedBody(selectedFill: selectedFill, rowChrome: rowChrome)
-                    .padding(.leading, 36)
-                    .padding(.trailing, 10)
-                    .padding(.bottom, 6)
-            }
-        }
-        .overlay {
-            if allowsReordering {
-                QuickCommandReorderTarget(item: item, chrome: chrome, onMove: onReorder)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
-            }
-        }
-        .clipShape(shape)
-        .background(RowHighlight(isSelected: isSelected,
-                                 fill: isSelected ? selectedFill : (isHovered ? chrome.hoverFill : .clear),
-                                 shape: shape,
-                                 isKeyboardTarget: isKeyboardTarget))
-        .onHover { isHovered = $0 }
-        .familyContextMenu(actions)
-    }
-
-    private func headerRow(rowChrome: WindowChrome) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)
         Button(action: select) {
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: Theme.Space.s) {
                 Text(verbatim: String(number))
                     .font(.system(size: 13))
                     .monospacedDigit()
@@ -659,23 +726,20 @@ private struct QuickCommandSidebarRow: View {
                         Text(verbatim: item.alias)
                             .font(Theme.Font.row)
                             .fontWeight(isSelected ? .semibold : .medium)
-                            .lineLimit(isSelected ? 2 : 1)
+                            .lineLimit(1)
                             .foregroundStyle(rowChrome.text)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    if !isSelected {
-                        Text(verbatim: item.singleLinePreview)
-                            .font(.system(size: 12.5, design: .monospaced))
-                            .foregroundStyle(rowChrome.secondary)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                    Text(verbatim: item.singleLinePreview)
+                        .font(.system(size: 12.5, design: .monospaced))
+                        .foregroundStyle(rowChrome.secondary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .padding(.leading, 8)
+            .padding(.leading, Theme.Space.s)
             .padding(.trailing, 28)
-            .padding(.top, 8)
-            .padding(.bottom, isSelected ? 6 : 8)
+            .padding(.vertical, 7)
             .contentShape(Rectangle())
         }
         .buttonStyle(FamilyPlainButtonStyle())
@@ -699,88 +763,23 @@ private struct QuickCommandSidebarRow: View {
             .opacity(isHovered || isMenuOpen || isVoiceOverEnabled || isMenuFocused ? 1 : 0)
             .focused($isMenuFocused)
         }
+        .overlay {
+            if allowsReordering {
+                QuickCommandReorderTarget(item: item, chrome: chrome, onMove: onReorder)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .help(item.alias + "\n" + item.command + "\n" + (item.scope == .all
               ? String(localized: "Double-click to fill; drag into a terminal to paste")
               : String(localized: "Double-click or drag into a terminal to run")))
-    }
-
-    private func inlineExpandedBody(selectedFill: Color, rowChrome: WindowChrome) -> some View {
-        let palette = QuickCommandCodePalette(chrome: chrome, gradientFill: selectedFill)
-        let maxCodeHeight: CGFloat = 160
-        return VStack(alignment: .leading, spacing: 0) {
-            ScrollView(showsIndicators: false) {
-                Text(QuickCommandCodePalette.attributedCommand(item.command, palette: palette, fontSize: 12.5))
-                    .lineSpacing(3)
-                    .textSelection(.enabled)
-                    .lineLimit(nil)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("quickCommands.code." + item.id.uuidString)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measuredCodeHeight = $0 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .frame(height: min(max(measuredCodeHeight, 19), maxCodeHeight))
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("quickCommands.codeBlock." + tabID.uuidString)
-
-            Rectangle()
-                .fill(chrome.hairline)
-                .frame(height: 0.5)
-                .padding(.top, 8)
-                .padding(.bottom, 4)
-
-            HStack(spacing: 2) {
-                inlineIconButton(
-                    symbol: isFilled ? "checkmark" : "arrow.right.to.line",
-                    tint: chrome.accent,
-                    highlighted: isFilled,
-                    label: isFilled ? String(localized: "Filled") : String(localized: "Fill"),
-                    help: String(localized: "Insert into terminal prompt without running"),
-                    identifier: "quickCommands.fill." + item.id.uuidString,
-                    action: onFill
-                )
-                inlineIconButton(
-                    symbol: isCopied ? "checkmark" : "doc.on.doc",
-                    tint: isCopied ? chrome.accent : rowChrome.secondary,
-                    highlighted: isCopied,
-                    label: isCopied ? String(localized: "Copied") : String(localized: "Copy"),
-                    help: String(localized: "Copy Command Text"),
-                    identifier: "quickCommands.copy." + item.id.uuidString,
-                    action: onCopy
-                )
-                Spacer(minLength: 0)
-                inlineIconButton(
-                    symbol: "pencil",
-                    tint: rowChrome.secondary,
-                    highlighted: false,
-                    label: String(localized: "Edit"),
-                    help: String(localized: "Edit in Command Library"),
-                    identifier: "quickCommands.edit." + item.id.uuidString,
-                    action: onEdit
-                )
-            }
-            .padding(.leading, -5)
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("quickCommands.details." + tabID.uuidString)
-    }
-
-    private func inlineIconButton(symbol: String, tint: Color, highlighted: Bool,
-                                  label: String, help: String, identifier: String,
-                                  action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(Theme.Toolbar.iconFont)
-                .foregroundStyle(tint)
-                .contentTransition(.opacity)
-                .animation(isMotionReduced ? nil : Theme.Motion.glide(Theme.Motion.selection), value: highlighted)
-                .frame(width: 26, height: 26)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(FlatActionStyle(chrome: chrome))
-        .help(help)
-        .accessibilityLabel(Text(verbatim: label))
-        .accessibilityIdentifier(identifier)
+        .clipShape(shape)
+        .background(RowHighlight(isSelected: isSelected,
+                                 fill: isSelected ? selectedFill : (isHovered ? chrome.hoverFill : .clear),
+                                 shape: shape,
+                                 isKeyboardTarget: isKeyboardTarget))
+        .onHover { isHovered = $0 }
+        .familyContextMenu(actions)
     }
 }
 
