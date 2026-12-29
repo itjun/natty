@@ -770,18 +770,18 @@ private struct FilesWorkspaceRoutingTests {
     private static func verifyHostPickerAccessibility(model: AppModel, state: WindowState, window: NSWindow, home: String) async throws {
         let config = URL(fileURLWithPath: home).appendingPathComponent(".ssh/config")
         try FileManager.default.createDirectory(at: config.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try "Host fixture-a\n  HostName fixture-a.example.invalid\nHost fixture-b\n  HostName fixture-b.example.invalid\n"
+        try "Host github.com\n  HostName ssh.github.com\n  User git\nHost fixture-a\n  HostName fixture-a.example.invalid\nHost fixture-b\n  HostName fixture-b.example.invalid\n"
             .write(to: config, atomically: true, encoding: .utf8)
         model.reloadHosts()
-        try require(model.hosts.map(\.alias) == ["fixture-a", "fixture-b"], "Picker fixture must use only isolated SSH config")
+        try require(model.hosts.map(\.alias) == ["github.com", "fixture-a", "fixture-b"], "Picker fixture must use only isolated SSH config")
         let sessions = model.tabs.map(\.sessionID)
         func pressHost(_ alias: String) throws {
             guard let content = window.attachedSheet?.contentView,
-                  let row = element("hosts.row." + alias, in: content), let connect = element("hosts.connect", in: content) else {
+                  let row = element("hosts.row." + alias, in: content) else {
                 throw TestFailure(description: "Host picker must use the shared family modal listing \(alias)")
             }
-            try require(accessibilityBool(row, "accessibilityPerformPress"), "Host row must select a host")
-            try require(accessibilityBool(connect, "accessibilityPerformPress"), "Sheet must connect the selected host")
+            try require(element("hosts.row.github.com", in: content) == nil, "Non-interactive Git hosts must be hidden from the host picker")
+            try require(accessibilityBool(row, "accessibilityPerformPress"), "Pressing a host row must open the selected host")
         }
         model.openFilesPage(in: state)
         window.contentView = NSHostingView(rootView: RootView(model: model, window: state))

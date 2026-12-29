@@ -56,6 +56,26 @@ struct SSHHost: Identifiable, Equatable, Hashable {
         return value
     }
 
+    /// Non-interactive Git hosting SSH aliases (such as `git@github.com`) that are not login servers.
+    var isGitHost: Bool {
+        if infoUser?.lowercased() == "git" {
+            return true
+        }
+        let target = (hostName?.isEmpty == false ? hostName! : alias)
+            .trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return Self.gitOnlyHostNames.contains(target)
+    }
+
+    private static let gitOnlyHostNames: Set<String> = [
+        "github.com", "ssh.github.com", "gist.github.com",
+        "gitlab.com", "ssh.gitlab.com",
+        "gitee.com",
+        "bitbucket.org", "altssh.bitbucket.org",
+        "ssh.dev.azure.com",
+        "codeberg.org",
+        "sr.ht", "git.sr.ht",
+    ]
+
     /// Alias, address, then user. Empty lines are left out. Port is never included.
     var connectionCopyText: String {
         var lines: [String] = []
@@ -377,16 +397,19 @@ private func fnmatch(_ pattern: String, _ value: String) -> Bool {
     }
 }
 
-/// Matching for the host picker. Case-insensitive; a query matches when its characters appear
-/// in order inside the alias, the address, the user, or the source group name.
+/// 每个关键词都可以在别名、地址、用户或来源分组中按字符顺序匹配。
 enum HostSearch {
     /// Hosts that match `query`, best matches first. An empty query keeps the config order.
     static func filter(_ hosts: [SSHHost], query: String) -> [SSHHost] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !needle.isEmpty else { return hosts }
+        let words = query.lowercased().split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return hosts }
         var scored: [(host: SSHHost, score: Int, index: Int)] = []
-        for (index, host) in hosts.enumerated() {
-            guard let score = HostSearch.score(host, needle: needle) else { continue }
+        hostLoop: for (index, host) in hosts.enumerated() {
+            var score = 0
+            for word in words {
+                guard let match = HostSearch.score(host, needle: word) else { continue hostLoop }
+                score += match
+            }
             scored.append((host, score, index))
         }
         scored.sort { lhs, rhs in
@@ -402,7 +425,7 @@ enum HostSearch {
         let alias = host.alias.lowercased()
         if alias.hasPrefix(needle) { return 400 }
         if alias.contains(needle) { return 300 }
-        let others = [host.hostName, host.user, host.source].compactMap { $0?.lowercased() }
+        let others = [host.hostName, host.user, host.source, host.port, host.subtitle].compactMap { $0?.lowercased() }
         if others.contains(where: { $0.contains(needle) }) { return 200 }
         if HostSearch.isSubsequence(needle, of: alias) { return 100 }
         if others.contains(where: { HostSearch.isSubsequence(needle, of: $0) }) { return 50 }

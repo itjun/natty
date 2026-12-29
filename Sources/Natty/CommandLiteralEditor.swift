@@ -272,6 +272,8 @@ struct NativeSearchField: NSViewRepresentable {
     var showsNativeChrome = true
     var font: NSFont = .systemFont(ofSize: 13)
     var onFocusChange: ((Bool) -> Void)? = nil
+    var onCommand: ((Selector) -> Bool)? = nil
+    var focusRequest: Int? = nil
     @Environment(\.isEnabled) private var isEnabled
     func makeCoordinator() -> Coordinator { Coordinator(text: $text, onFocusChange: onFocusChange) }
     func makeNSView(context: Context) -> FocusAwareSearchField {
@@ -287,9 +289,19 @@ struct NativeSearchField: NSViewRepresentable {
     func updateNSView(_ field: FocusAwareSearchField, context: Context) {
         context.coordinator.text = $text
         context.coordinator.onMoveSelection = onMoveSelection
+        context.coordinator.onCommand = onCommand
+        if let focusRequest, context.coordinator.focusRequest != focusRequest {
+            context.coordinator.focusRequest = focusRequest
+            DispatchQueue.main.async { [weak field] in
+                guard let field, let window = field.window, window.isKeyWindow, field.currentEditor() == nil else { return }
+                window.makeFirstResponder(field)
+            }
+        }
         context.coordinator.onFocusChange = onFocusChange
         field.onFocusChange = onFocusChange
-        if field.stringValue != text { field.stringValue = text }
+        if field.stringValue != text, (field.currentEditor() as? NSTextView)?.hasMarkedText() != true {
+            field.stringValue = text
+        }
         field.placeholderString = placeholder
         field.font = font
         field.isEnabled = isEnabled
@@ -309,6 +321,8 @@ struct NativeSearchField: NSViewRepresentable {
     final class Coordinator: NSObject, NSSearchFieldDelegate {
         var text: Binding<String>
         var onMoveSelection: ((Int) -> Void)?
+        var onCommand: ((Selector) -> Bool)?
+        var focusRequest: Int?
         var onFocusChange: ((Bool) -> Void)?
         init(text: Binding<String>, onFocusChange: ((Bool) -> Void)?) {
             self.text = text
@@ -321,7 +335,9 @@ struct NativeSearchField: NSViewRepresentable {
             onFocusChange?(false)
         }
         func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-            guard !textView.hasMarkedText(), let onMoveSelection else { return false }
+            guard !textView.hasMarkedText() else { return false }
+            if onCommand?(commandSelector) == true { return true }
+            guard let onMoveSelection else { return false }
             switch commandSelector {
             case #selector(NSResponder.moveUp(_:)): onMoveSelection(-1)
             case #selector(NSResponder.moveDown(_:)): onMoveSelection(1)

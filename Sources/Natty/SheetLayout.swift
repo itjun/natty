@@ -33,13 +33,13 @@ enum SheetLayout {
     static let commandPreviewCodeSpacing: CGFloat = 8
     static let confirmation: CGFloat = 420
     static let dialogInset: CGFloat = 32
-    static let search: CGFloat = 520
-    static let sessionBodyHeight: CGFloat = 580
+    static let search: CGFloat = 560
+    static let sessionBodyHeight: CGFloat = 460
     static let settings: CGFloat = 880
     static let settingsBodyHeight: CGFloat = 720
     /// Search field at the top of the host picker.
-    static let searchFieldHeight: CGFloat = 32
-    /// One host (or the local terminal) row in the host picker.
+    static let searchFieldHeight: CGFloat = 50
+    /// One host row in the host picker.
     static let pickerRowHeight: CGFloat = 36
     /// File list in the "convert to UTF-8 + LF before upload" alert.
     static let uploadCheckListWidth: CGFloat = 460

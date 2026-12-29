@@ -169,6 +169,11 @@ enum SSHConfigTests {
         expect(HostSearch.filter(hosts, query: "生产").map(\.alias) == ["DEMO-Gray"], "Chinese group search")
         expect(HostSearch.filter(hosts, query: "192.0.2").map(\.alias) == ["DEMO-Gray"], "partial IP search")
         expect(HostSearch.filter(hosts, query: "STAGING").map(\.alias) == ["build"], "group search is case insensitive")
+        expect(HostSearch.filter(hosts, query: "生产 dgy 192.0").map(\.alias) == ["DEMO-Gray"], "group, fuzzy alias and IP can be combined")
+        expect(HostSearch.filter(hosts, query: "生产 build").isEmpty, "all terms must match the same host")
+        expect(SSHHost(alias: "github.com", hostName: "ssh.github.com", user: "git", port: "443").isGitHost, "git@ssh.github.com is identified as a Git host")
+        expect(SSHHost(alias: "my-gitlab", hostName: "git.internal", user: "git").isGitHost, "User git is identified as a Git host")
+        expect(!SSHHost(alias: "build-server", hostName: "192.0.2.21", user: "demo").isGitHost, "normal SSH server is not a Git host")
         print("ok: SSH config read-only loading and name/group/IP search")
     }
 
