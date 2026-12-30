@@ -167,16 +167,18 @@ struct HostPicker: View {
     }
 
     private func iconColor(for category: SearchScope, on fill: Color) -> Color {
-        let hex: String
+        let ansi = chrome.terminalANSI ?? AppTheme.colors(isDark: chrome.isDark).ansi
+        func ink(_ index: Int) -> RGBColor { RGBColor(ghosttyHex: ansi[index])! }
+        let color: RGBColor
         switch category {
         case .all: return chrome.accent
-        case .terminal: hex = chrome.isDark ? "89B4FA" : "0969DA"
-        case .host: hex = chrome.isDark ? "94E2D5" : "1B7C83"
-        case .command: hex = chrome.isDark ? "CBA6F7" : "8250DF"
-        case .folder: hex = chrome.isDark ? "F9D799" : "965700"
-        case .workspace: hex = chrome.isDark ? "F5C2E7" : "A4417D"
+        case .terminal: color = ink(4)
+        case .host: color = ink(6)
+        case .command: color = ink(5)
+        case .folder: color = ink(3)
+        // 有些主题的普通和高亮洋红相同，混入主题红以区分命令和工作区。
+        case .workspace: color = ink(13).mixed(with: ink(1), amount: 0.5)
         }
-        let color = RGBColor(ghosttyHex: hex)!
         guard let base = NSColor(chrome.background).usingColorSpace(.sRGB),
               let overlay = NSColor(fill).usingColorSpace(.sRGB) else { return color.color }
         let surface = RGBColor(red: base.redComponent, green: base.greenComponent, blue: base.blueComponent)

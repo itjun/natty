@@ -314,6 +314,7 @@ struct WindowChrome: Equatable {
     let isDark: Bool
     let isSystem: Bool
     var isThemeTinted = false
+    var terminalANSI: [String]?
     var readingBackground: Color { background }
     var background: Color
     var sidebarBackground: Color

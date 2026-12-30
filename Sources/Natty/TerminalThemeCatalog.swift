@@ -128,6 +128,7 @@ struct TerminalThemeColors: Equatable {
         let text = readable(themeText)
         var chrome = WindowChrome(isDark: isDark)
         chrome.isThemeTinted = true
+        chrome.terminalANSI = ansi
         chrome.background = base.color
         chrome.sidebarBackground = sideBase.color
         chrome.auxiliarySidebarBackground = rightSideBase.color
