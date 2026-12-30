@@ -23,8 +23,11 @@ struct TerminalProgramIcon: View {
     @ObservedObject private var local = TerminalProgramStatus.shared
     let tab: TerminalTab
     var isSelected = false
+    var tint: Color? = nil
 
-    private var program: TerminalProgram {
+    static func program(for tab: TerminalTab) -> TerminalProgram {
+        let shell = RemoteShellStatus.shared
+        let local = TerminalProgramStatus.shared
         if tab.exited { return .init(kind: .shell, name: tab.isLocal ? (LocalTerminal.shellExecutable as NSString).lastPathComponent : "SSH") }
         if let state = shell.states[tab.sessionID], state.isRunning,
            let command = state.runningCommand, let identified = TerminalProgram.identify(command: command),
@@ -36,7 +39,7 @@ struct TerminalProgramIcon: View {
     }
 
     var body: some View {
-        let current = program
+        let current = Self.program(for: tab)
         Group {
             switch current.kind {
             case .shell, .command: Image(systemName: "terminal")
@@ -48,7 +51,7 @@ struct TerminalProgramIcon: View {
         }
         .font(.system(size: 16, weight: .regular))
         .frame(width: 18, height: 18)
-        .foregroundStyle(isSelected ? chrome.accent : chrome.secondary)
+        .foregroundStyle(tint ?? (isSelected ? chrome.accent : chrome.secondary))
         .help(String(format: String(localized: "Current program: %@"), current.name))
         .accessibilityLabel(Text(verbatim: String(format: String(localized: "Current program: %@"), current.name)))
     }

@@ -1,400 +1,374 @@
 import AppKit
 import SwiftUI
 
-/// Spotlight-style minimal host picker: type to filter, ↑↓ to move, ⏎ to connect,
-/// ⌘⏎ to return to an existing terminal, ⌘-click to multi-select into a workspace.
-/// Non-interactive Git aliases (such as `git@github.com`) are excluded.
+/// ⌘P 和 ⌘O 共用同一个原生搜索框，只有主机分类允许多选。
 struct HostPicker: View {
     @Environment(\.windowChrome) private var chrome
-    @Environment(\.workspaceGradientStyle) private var gradientStyle
     @Environment(\.controlActiveState) private var controlActiveState
     @ObservedObject var model: AppModel
     @ObservedObject var window: WindowState
-    @State private var query = ""
-    @State private var highlighted: String?
-    /// Set only by ↑↓, so hovering never scrolls the list under the mouse.
-    @State private var keyboardTarget: String?
-    @State private var hoveredAlias: String?
-    @State private var ticked: [String] = []
+    var onHeightChange: (CGFloat) -> Void = { _ in }
+    @State private var catalog = SearchCatalog()
+    @State private var scope: SearchScope = .host
+    @State private var input = ""
+    @State private var results: [SearchEntry] = []
+    @State private var selection: SearchTarget?
+    @State private var hovered: SearchTarget?
+    @State private var checked = Set<SearchTarget>()
     @State private var focusRequest = 0
+    @State private var isSubmitting = false
 
-    private var forFiles: Bool {
-        window.hostPickerPurpose != .terminal
-    }
-
-    private var trimmedQuery: String {
-        query.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private var availableHosts: [SSHHost] {
-        model.hosts.filter { !$0.isGitHost }
-    }
-
-    private var filtered: [SSHHost] {
-        HostSearch.filter(availableHosts, query: query)
-    }
-
-    private func openCount(for alias: String) -> Int {
-        let owned = Set(model.sidebarOrder(in: window))
-        return model.tabs.filter { owned.contains($0.id) && $0.alias == alias && $0.hasTerminal && !$0.exited }.count
-    }
-
-    private func activeRank(for alias: String) -> Int? {
-        if forFiles {
-            return model.browsedDirectory(for: alias, in: window) != nil ? 0 : nil
-        }
-        guard let tab = model.existingTerminal(for: alias, in: window) else { return nil }
-        return window.terminalMRU.firstIndex(of: tab.id) ?? Int.max
-    }
-
-    /// One list entry: a subtle divider, a config.d group header, or a host row.
-    private enum PickerRow: Identifiable {
-        case divider(String)
-        case header(String)
-        case host(SSHHost)
-
-        var id: String {
-            switch self {
-            case .divider(let name): return "divider:\(name)"
-            case .header(let title): return "header:\(title)"
-            case .host(let host): return "host:\(host.alias)"
-            }
-        }
-    }
-
-    /// Without a search query, currently open/browsed hosts float to the top (ordered by MRU),
-    /// separated by a hairline from the remaining hosts (preserving `config.d` group headers when present).
-    /// With a query, matches stay in `HostSearch` relevance order.
-    private var rows: [PickerRow] {
-        let hosts = filtered
-        guard trimmedQuery.isEmpty else {
-            return hosts.map { .host($0) }
-        }
-        var active: [(host: SSHHost, rank: Int, index: Int)] = []
-        var inactive: [SSHHost] = []
-        for (index, host) in hosts.enumerated() {
-            if let rank = activeRank(for: host.alias) {
-                active.append((host, rank, index))
-            } else {
-                inactive.append(host)
-            }
-        }
-        active.sort { lhs, rhs in
-            if lhs.rank != rhs.rank { return lhs.rank < rhs.rank }
-            return lhs.index < rhs.index
-        }
-
-        var result: [PickerRow] = active.map { .host($0.host) }
-        if !active.isEmpty && !inactive.isEmpty {
-            result.append(.divider("active"))
-        }
-
-        var order: [String] = []
-        var grouped: [String: [SSHHost]] = [:]
-        for host in inactive {
-            let key = host.source ?? ""
-            if grouped[key] == nil { order.append(key) }
-            grouped[key, default: []].append(host)
-        }
-        for key in order {
-            if !key.isEmpty {
-                result.append(.header(key))
-            }
-            for host in grouped[key] ?? [] {
-                result.append(.host(host))
-            }
-        }
-        return result
-    }
-
-    private var orderedAliases: [String] {
-        rows.compactMap { row in
-            if case .host(let host) = row { return host.alias }
-            return nil
-        }
-    }
-
-    private var placeholder: String {
-        forFiles
-            ? String(localized: "Search server to browse files…")
-            : String(localized: "Search server name, group or IP…")
+    private var query: SearchQuery { SearchQuery(input, scope: scope) }
+    private var isFiles: Bool { window.hostPickerPurpose == .files }
+    private var isHostScope: Bool { query.scope == .host }
+    private var isActive: Bool { controlActiveState != .inactive }
+    private var height: CGFloat {
+        let rows = results.isEmpty ? 2 : min(SheetLayout.searchVisibleRows, results.count)
+        let bottom: CGFloat = checked.count > 1 ? SheetLayout.searchBatchHeight : SheetLayout.searchBottomInset
+        return SheetLayout.searchFieldHeight + SheetLayout.searchCategoryHeight + CGFloat(rows) * SheetLayout.pickerRowHeight + bottom
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(spacing: 0) {
             searchBar
-            chrome.hairline.frame(height: 1)
-
-            if model.configFailed {
-                emptyNotice(
-                    primary: String(localized: "Could not read SSH config."),
-                    secondary: String(localized: "Check SSH Config Access")
-                )
-            } else if filtered.isEmpty {
-                if availableHosts.isEmpty {
-                    emptyNotice(primary: String(localized: "SSH config has no hosts to connect to."), secondary: nil)
-                } else {
-                    VStack(spacing: Theme.Space.s) {
-                        Text("No matching hosts")
-                            .font(Theme.Font.rowMeta)
-                            .foregroundStyle(chrome.secondary)
-                        Button("Clear search") {
-                            query = ""
-                            focusRequest += 1
-                        }
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(chrome.accent)
-                        .clickableCursor()
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
+            categories
+            if results.isEmpty {
+                emptyState
             } else {
                 ScrollViewReader { proxy in
                     ScrollView(showsIndicators: false) {
-                        LazyVStack(alignment: .leading, spacing: 1) {
-                            ForEach(rows) { row in
-                                switch row {
-                                case .divider:
-                                    chrome.hairline
-                                        .frame(height: 1)
-                                        .padding(.horizontal, 12)
-                                        .padding(.vertical, 5)
-                                case .header(let title):
-                                    Text(verbatim: title)
-                                        .font(Theme.Font.sidebarSection)
-                                        .foregroundStyle(chrome.tertiary)
-                                        .padding(.horizontal, 12)
-                                        .padding(.top, 8)
-                                        .padding(.bottom, 3)
-                                case .host(let host):
-                                    hostRow(host)
-                                }
+                        LazyVStack(spacing: 0) {
+                            ForEach(results) { entry in
+                                resultRow(entry).id(entry.id)
                             }
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.top, 8)
-                        .padding(.bottom, 10)
+                        .padding(.horizontal, 12)
                     }
-                    .onChange(of: keyboardTarget) { _, alias in
-                        guard let alias else { return }
-                        proxy.scrollTo("host:\(alias)", anchor: .center)
+                    .onChange(of: selection) { _, id in
+                        if let id { proxy.scrollTo(id) }
+                    }
+                    .onChange(of: input) { _, _ in
+                        if let id = results.first?.id { proxy.scrollTo(id, anchor: .top) }
                     }
                 }
             }
-
-            if ticked.count >= 2 {
-                multiSelectBar
-            }
+            if checked.count > 1 { multiSelectBar }
+            else { Color.clear.frame(height: SheetLayout.searchBottomInset) }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(gradientStyle == .solid ? chrome.background : Color.clear)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .buttonStyle(FamilyPlainButtonStyle())
         .background {
-            // ⌘↩ returns to an existing terminal (or confirms multi-select); Esc closes.
-            Button("") { returnToExistingOrOpen() }
+            Button("") { submit(isReturning: true) }
                 .keyboardShortcut(.return, modifiers: .command)
-                .labelsHidden()
-                .frame(width: 0, height: 0)
-                .opacity(0)
-                .accessibilityHidden(true)
-            Button("") { window.hostPickerPresented = false }
-                .keyboardShortcut(.cancelAction)
-                .labelsHidden()
-                .frame(width: 0, height: 0)
-                .opacity(0)
-                .accessibilityHidden(true)
+                .labelsHidden().frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
         }
-        .onAppear {
-            highlighted = orderedAliases.first
+        .onChange(of: window.searchRequest, initial: true) { _, request in
+            scope = request.scope
+            input = ""
+            catalog = SearchCatalog.load(model: model, window: window)
+            refresh()
             focusRequest += 1
         }
-        .onChange(of: query) { _, _ in
-            ticked = []
-            highlighted = orderedAliases.first
+        .onChange(of: model.hosts) { _, _ in
+            catalog = SearchCatalog.load(model: model, window: window)
+            refresh()
         }
+        .onChange(of: checked.count > 1) { _, _ in onHeightChange(height) }
     }
 
-    private func emptyNotice(primary: String, secondary: String?) -> some View {
-        VStack(spacing: Theme.Space.xs) {
-            Text(verbatim: primary)
-                .font(Theme.Font.body)
-                .foregroundStyle(chrome.secondary)
-            if let secondary {
-                Text(verbatim: secondary)
-                    .font(Theme.Font.rowMeta)
-                    .foregroundStyle(chrome.tertiary)
-            }
+    private var placeholder: String {
+        switch query.scope {
+        case .all: String(localized: "Search terminals, hosts, commands, folders and workspaces")
+        case .terminal: String(localized: "Search open terminals")
+        case .host: isFiles ? String(localized: "Search server to browse files…") : String(localized: "Search host, group, user, IP or port")
+        case .command: String(localized: "Search commands")
+        case .folder: String(localized: "Search folders")
+        case .workspace: String(localized: "Search workspaces")
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private var searchBar: some View {
-        HStack(spacing: 11) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 15, weight: .regular))
-                .foregroundStyle(chrome.tertiary)
+        HStack(spacing: 12) {
+            Image(systemName: "magnifyingglass").font(.system(size: 19)).foregroundStyle(chrome.accent)
             NativeSearchField(
-                text: $query,
-                placeholder: placeholder,
-                identifier: "hosts.search",
-                onMoveSelection: moveHighlight,
-                textColor: NSColor(chrome.text),
-                showsNativeChrome: false,
-                font: .systemFont(ofSize: 15),
-                onCommand: handleSearchCommand,
-                focusRequest: focusRequest
+                text: Binding(get: { input }, set: { input = $0; refresh() }),
+                placeholder: placeholder, identifier: "hosts.search",
+                onMoveSelection: moveHighlight, textColor: NSColor(chrome.text),
+                showsNativeChrome: false, font: .systemFont(ofSize: 19),
+                onCommand: handleSearchCommand, focusRequest: focusRequest
             )
             .frame(maxWidth: .infinity)
-            if !query.isEmpty {
+            if !input.isEmpty {
                 Button {
-                    query = ""
+                    scope = query.scope
+                    input = ""
+                    refresh()
                     focusRequest += 1
                 } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(chrome.tertiary)
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 14))
                 }
-                .buttonStyle(FamilyPlainButtonStyle())
-                .help("Clear search")
-                .accessibilityLabel("Clear search")
+                .accessibilityLabel(Text("Clear search"))
+                .foregroundStyle(chrome.tertiary)
             }
+            Button { window.hostPickerPresented = false } label: {
+                Text(verbatim: "esc").font(.system(size: 12, weight: .medium))
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(chrome.hoverFill, in: RoundedRectangle(cornerRadius: 5))
+            }
+            .keyboardShortcut(.cancelAction)
+            .accessibilityLabel(Text("Close"))
+            .foregroundStyle(chrome.secondary)
         }
-        .padding(.horizontal, 18)
+        .padding(.leading, 22).padding(.trailing, 16)
         .frame(height: SheetLayout.searchFieldHeight)
     }
 
-    private var multiSelectBar: some View {
-        HStack(spacing: Theme.Space.m) {
-            Button {
-                ticked = []
-                focusRequest += 1
-            } label: {
-                Text(verbatim: String(format: String(localized: "%lld Selected · Clear"), ticked.count))
-                    .font(Theme.Font.rowMeta)
-                    .foregroundStyle(chrome.secondary)
+    private var categories: some View {
+        HStack(spacing: 2) {
+            ForEach(SearchScope.allCases, id: \.self) { category in
+                let isSelected = category == query.scope
+                Button { choose(category) } label: {
+                    Text(verbatim: category.title)
+                        .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? chrome.accent : chrome.secondary)
+                        .padding(.horizontal, 13).frame(height: 28)
+                        .background(isSelected ? chrome.auxiliarySelection(isActive: isActive) : .clear,
+                                    in: RoundedRectangle(cornerRadius: 7))
+                        .contentShape(Rectangle())
+                }
+                .help(category.title + "  " + category.rawValue)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
             }
-            .buttonStyle(FamilyPlainButtonStyle())
-            .clickableCursor()
+            Spacer(minLength: 4)
+            Text(verbatim: String(format: String(localized: "%lld Results"), results.count))
+                .font(.system(size: 12)).foregroundStyle(chrome.secondary)
+        }
+        .lineLimit(1).padding(.leading, 16).padding(.trailing, 21).frame(height: SheetLayout.searchCategoryHeight, alignment: .top)
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 8) {
+            if isHostScope && model.configFailed {
+                Text("Could not read SSH config.")
+                Text("Check SSH Config Access").font(Theme.Font.rowMeta)
+            } else if isHostScope && !catalog.entries.contains(where: { $0.host != nil }) {
+                Text("SSH config has no hosts to connect to.")
+            } else {
+                Text("No Results")
+                if query.scope != .all {
+                    Button("Search All") { choose(.all) }.foregroundStyle(chrome.accent)
+                } else if !input.isEmpty {
+                    Button("Clear search") { input = ""; refresh(); focusRequest += 1 }.foregroundStyle(chrome.accent)
+                }
+            }
+        }
+        .foregroundStyle(chrome.secondary)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func iconColor(for category: SearchScope, on fill: Color) -> Color {
+        let hex: String
+        switch category {
+        case .all: return chrome.accent
+        case .terminal: hex = chrome.isDark ? "89B4FA" : "0969DA"
+        case .host: hex = chrome.isDark ? "94E2D5" : "1B7C83"
+        case .command: hex = chrome.isDark ? "CBA6F7" : "8250DF"
+        case .folder: hex = chrome.isDark ? "F9D799" : "965700"
+        case .workspace: hex = chrome.isDark ? "F5C2E7" : "A4417D"
+        }
+        let color = RGBColor(ghosttyHex: hex)!
+        guard let base = NSColor(chrome.background).usingColorSpace(.sRGB),
+              let overlay = NSColor(fill).usingColorSpace(.sRGB) else { return color.color }
+        let surface = RGBColor(red: base.redComponent, green: base.greenComponent, blue: base.blueComponent)
+            .mixed(with: RGBColor(red: overlay.redComponent, green: overlay.greenComponent, blue: overlay.blueComponent),
+                   amount: overlay.alphaComponent)
+        let target = surface.relativeLuminance > 0.179
+            ? RGBColor(red: 0, green: 0, blue: 0) : RGBColor(red: 1, green: 1, blue: 1)
+        return RGBColor.ensureContrast(color, against: surface, toward: target, minimum: 3).color
+    }
+
+    private func resultRow(_ entry: SearchEntry) -> some View {
+        let isHighlighted = selection == entry.id
+        let isChecked = checked.contains(entry.id)
+        let colors = isChecked ? chrome.categoryRowChrome(isSelected: true, isActive: isActive)
+            : chrome.sessionRowChrome(isSelected: isHighlighted, isActive: isActive)
+        let fill = isChecked ? chrome.categorySelection(isActive: isActive)
+            : isHighlighted ? chrome.sessionSelection(isActive: isActive)
+            : hovered == entry.id ? chrome.hoverFill : Color.clear
+        let tint = iconColor(for: entry.id.scope, on: fill)
+        return HStack(spacing: 11) {
+            if isHostScope {
+                Button { toggle(entry.id) } label: {
+                    Image(systemName: isChecked ? "checkmark.square.fill" : "square")
+                        .font(.system(size: 16)).foregroundStyle(isChecked ? chrome.accent : chrome.tertiary)
+                        .frame(width: 22, height: 34).contentShape(Rectangle())
+                }
+                .accessibilityLabel(Text(verbatim: entry.title))
+                .accessibilityAddTraits(isChecked ? .isSelected : [])
+            }
+            HStack(spacing: 12) {
+                if let tab = entry.terminal {
+                    TerminalProgramIcon(tab: tab, tint: tint)
+                } else {
+                    Image(systemName: entry.id.scope.symbol)
+                        .font(.system(size: 16)).foregroundStyle(tint).frame(width: 19)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    highlight(entry.title, accent: colors.accent, isAlias: entry.host != nil)
+                        .font(.system(size: 14, weight: isHighlighted ? .semibold : .medium))
+                        .foregroundStyle(colors.text)
+                    highlight(entry.subtitle, accent: colors.accent)
+                        .font(.system(size: 12, design: .monospaced)).foregroundStyle(colors.secondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 6) {
+                    if entry.isOpen { Circle().fill(chrome.success).frame(width: 6, height: 6) }
+                    if !entry.detail.isEmpty { Text(verbatim: String(entry.detail.prefix(24))) }
+                    if !isHostScope || entry.detail.isEmpty {
+                        if !entry.detail.isEmpty { Divider().frame(height: 12) }
+                        Text(verbatim: entry.host == nil ? entry.id.scope.title : isHostScope ? "SSH" : String(localized: "SSH Host"))
+                    }
+                }
+                .font(.system(size: 12)).foregroundStyle(colors.secondary).layoutPriority(1)
+            }
+            .frame(maxHeight: .infinity).contentShape(Rectangle())
+            .accessibilityElement(children: .ignore)
+            .accessibilityIdentifier(entry.host.map { "hosts.row." + $0.alias } ?? "search.row." + entry.title)
+            .accessibilityLabel(Text(verbatim: entry.title))
+            .accessibilityValue(Text(verbatim: entry.subtitle + " " + entry.detail))
+            .accessibilityAddTraits(isHighlighted ? [.isButton, .isSelected] : [.isButton])
+            .accessibilityAction { perform([entry.id]) }
+            .onTapGesture(count: 2) {
+                perform([entry.id], isReturning: NSEvent.modifierFlags.contains(.command))
+            }
+            .onTapGesture {
+                if isHostScope && NSEvent.modifierFlags.contains(.command) { toggle(entry.id) }
+                else { checked.removeAll(); selection = entry.id; focusRequest += 1 }
+            }
+            if checked.count < 2 && (checked.first ?? selection) == entry.id {
+                rowActions(entry).font(.system(size: 12, weight: .medium)).fixedSize()
+            }
+        }
+        .lineLimit(1).padding(.horizontal, 14).frame(height: SheetLayout.pickerRowHeight)
+        .background(fill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .clickableCursor()
+        .onHover { inside in
+            if inside { hovered = entry.id }
+            else if hovered == entry.id { hovered = nil }
+        }
+    }
+
+    @ViewBuilder private func rowActions(_ entry: SearchEntry) -> some View {
+        if entry.host != nil && !isFiles {
+            Divider().frame(height: 14)
+            if entry.isOpen {
+                Button("Switch Back") { perform([entry.id], isReturning: true) }
+                    .help(String(localized: "Return to Terminal") + "  ⌘↵")
+                    .foregroundStyle(chrome.accent)
+            }
+            Button("Search.New") { perform([entry.id]) }
+                .help(String(localized: "New Connection") + "  ↵")
+                .foregroundStyle(chrome.text)
+        } else {
+            Button { perform([entry.id]) } label: {
+                Image(systemName: "return").frame(width: 18, height: 28).foregroundStyle(chrome.secondary)
+            }
+            .accessibilityLabel(Text("Search.Open"))
+        }
+    }
+
+    private var multiSelectBar: some View {
+        HStack(spacing: 12) {
+            Text(verbatim: String(format: String(localized: "Search.SelectedHosts"), checked.count))
+                .font(Theme.Font.rowMeta).foregroundStyle(chrome.secondary)
+            Button("Clear") { checked.removeAll(); focusRequest += 1 }.foregroundStyle(chrome.accent)
             Spacer()
-            Button(String(format: forFiles ? String(localized: "Open %lld as Tabs") : String(localized: "Open %lld as Workspace"), ticked.count)) {
-                openTicked()
+            Button(isFiles ? String(format: String(localized: "Open %lld as Tabs"), checked.count) : String(localized: "Search.NewWorkspace")) {
+                submit()
             }
             .accessibilityIdentifier("hosts.connect")
             .buttonStyle(FamilyButtonStyle(kind: .primary))
         }
-        .padding(.horizontal, 16)
-        .frame(height: 44)
-        .overlay(alignment: .top) { chrome.hairline.frame(height: 1) }
+        .padding(.horizontal, 18).frame(height: SheetLayout.searchBatchHeight)
     }
 
-    private func hostRow(_ host: SSHHost) -> some View {
-        let isHighlighted = highlighted == host.alias
-        let isTicked = ticked.contains(host.alias)
-        let isSelected = isHighlighted || isTicked
-        let isActive = controlActiveState != .inactive
-        let rowChrome = isTicked
-            ? chrome.categoryRowChrome(isSelected: true, isActive: isActive)
-            : chrome.sessionRowChrome(isSelected: isHighlighted, isActive: isActive)
-        let selectedFill = isTicked ? chrome.categorySelection(isActive: isActive) : chrome.sessionSelection(isActive: isActive)
-        let count = forFiles ? 0 : openCount(for: host.alias)
-        let browsedDirectory = forFiles ? model.browsedDirectory(for: host.alias, in: window) : nil
-        let isOpen = forFiles ? browsedDirectory != nil : count > 0
-        let trailingText = (forFiles && isHighlighted && browsedDirectory?.isEmpty == false)
-            ? browsedDirectory!
-            : host.subtitle
-
-        return HStack(spacing: 10) {
-            Group {
-                if isTicked {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(chrome.selectionText)
-                        .frame(width: 14, height: 14)
-                        .background(chrome.accentFill, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                } else if isOpen {
-                    Circle()
-                        .fill(chrome.success)
-                        .frame(width: 6, height: 6)
-                } else {
-                    Color.clear
-                        .frame(width: 6, height: 6)
-                }
-            }
-            .frame(width: 14, height: 14)
-
-            highlight(host.alias, accent: rowChrome.accent)
-                .font(.system(size: 13.5, weight: isSelected ? .semibold : .medium))
-                .foregroundStyle(rowChrome.text)
-                .lineLimit(1)
-
-            if count > 1 {
-                Text(verbatim: "×\(count)")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(chrome.tertiary)
-                    .fixedSize()
-            }
-
-            Spacer(minLength: 12)
-
-            if !trailingText.isEmpty {
-                highlight(trailingText, accent: rowChrome.accent)
-                    .font(.system(size: 11.5, design: .monospaced))
-                    .foregroundStyle(rowChrome.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-            }
-        }
-        .padding(.horizontal, 12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: SheetLayout.pickerRowHeight)
-        .background(
-            RowHighlight(isSelected: isSelected,
-                         fill: isSelected ? selectedFill
-                             : (hoveredAlias == host.alias ? chrome.hoverFill : .clear),
-                         shape: RoundedRectangle(cornerRadius: Theme.Radius.row, style: .continuous),
-                         isKeyboardTarget: keyboardTarget == host.alias)
-        )
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
-        .accessibilityIdentifier("hosts.row." + host.alias)
-        .accessibilityLabel(Text(verbatim: host.alias))
-        .accessibilityValue(Text(verbatim: trailingText))
-        .accessibilityAddTraits(isTicked || isHighlighted ? [.isButton, .isSelected] : [.isButton])
-        .accessibilityAction {
-            ticked = []
-            highlighted = host.alias
-            open([host.alias])
-        }
-        .clickableCursor()
-        .onHover { hovering in
-            if hovering { hoveredAlias = host.alias }
-            else if hoveredAlias == host.alias { hoveredAlias = nil }
-        }
-        .onTapGesture(count: 2) {
-            if !forFiles, NSEvent.modifierFlags.contains(.command),
-               model.existingTerminal(for: host.alias, in: window) != nil {
-                model.returnToExistingTerminal(for: host.alias, in: window)
-            } else {
-                open([host.alias])
-            }
-        }
-        .onTapGesture {
-            keyboardTarget = nil
-            if NSEvent.modifierFlags.contains(.command) {
-                toggleTick(host.alias)
-                highlighted = host.alias
-            } else {
-                ticked = []
-                highlighted = host.alias
-            }
-            focusRequest += 1
-        }
+    private func refresh() {
+        checked.removeAll()
+        results = catalog.results(for: query)
+        selection = results.first?.id
+        onHeightChange(height)
     }
 
-    private func highlight(_ value: String, accent: Color) -> Text {
-        let words = trimmedQuery.split(whereSeparator: \.isWhitespace).map(String.init)
+    private func choose(_ category: SearchScope) {
+        let parsed = query
+        if parsed.hasPrefix { input = parsed.text.hasPrefix("/") ? String(parsed.text.dropFirst()) : parsed.text }
+        scope = category
+        refresh()
+        focusRequest += 1
+    }
+
+    private func toggle(_ id: SearchTarget) {
+        if !checked.insert(id).inserted { checked.remove(id) }
+        selection = id
+        focusRequest += 1
+    }
+
+    private func moveHighlight(_ delta: Int) {
+        guard !results.isEmpty else { return }
+        let current = results.firstIndex { $0.id == selection } ?? 0
+        selection = results[(current + delta + results.count) % results.count].id
+    }
+
+    private func handleSearchCommand(_ selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            if NSApp.currentEvent?.isARepeat != true { submit(isReturning: NSEvent.modifierFlags.contains(.command)) }
+        case #selector(NSResponder.insertTab(_:)), #selector(NSResponder.insertBacktab(_:)):
+            let scopes = SearchScope.allCases
+            let index = scopes.firstIndex(of: query.scope) ?? 0
+            let shift = selector == #selector(NSResponder.insertTab(_:)) ? 1 : -1
+            choose(scopes[(index + shift + scopes.count) % scopes.count])
+        case #selector(NSResponder.cancelOperation(_:)):
+            window.hostPickerPresented = false
+        default:
+            return false
+        }
+        return true
+    }
+
+    private func submit(isReturning: Bool = false) {
+        let targets = checked.isEmpty ? [selection].compactMap { $0 } : results.map(\.id).filter(checked.contains)
+        perform(targets, isReturning: isReturning)
+    }
+
+    private func perform(_ targets: [SearchTarget], isReturning: Bool = false) {
+        guard window.hostPickerPresented, !isSubmitting, !targets.isEmpty else { return }
+        isSubmitting = true
+        if isReturning, targets.count == 1, case .host(let alias) = targets[0], !isFiles,
+           let tab = model.existingTerminal(for: alias, in: window) {
+            window.pendingSearchTargets = [.terminal(tab.id)]
+        } else {
+            window.pendingSearchTargets = targets
+        }
+        window.hostPickerPresented = false
+    }
+
+    private func highlight(_ value: String, accent: Color, isAlias: Bool = false) -> Text {
+        let words = query.words
         guard !words.isEmpty else { return Text(verbatim: value) }
         var label = AttributedString(value)
         for word in words {
+            // 别名中不连续的命中也逐字标出，例如 dbn 匹配 debian。
+            if isAlias && !value.localizedCaseInsensitiveContains(word) && HostSearch.isSubsequence(word, of: value.lowercased()) {
+                var cursor = label.startIndex
+                for letter in word {
+                    guard let range = label[cursor...].range(of: String(letter), options: .caseInsensitive) else { break }
+                    label[range].foregroundColor = accent
+                    label[range].inlinePresentationIntent = .stronglyEmphasized
+                    cursor = range.upperBound
+                }
+                continue
+            }
             var searchStart = label.startIndex
             while searchStart < label.endIndex,
                   let range = label[searchStart...].range(of: word, options: [.caseInsensitive, .diacriticInsensitive]) {
@@ -404,83 +378,5 @@ struct HostPicker: View {
             }
         }
         return Text(label)
-    }
-
-    private func handleSearchCommand(_ selector: Selector) -> Bool {
-        switch selector {
-        case #selector(NSResponder.insertNewline(_:)):
-            if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return true }
-            if NSEvent.modifierFlags.contains(.command) {
-                returnToExistingOrOpen()
-            } else {
-                openHighlighted()
-            }
-            return true
-        case #selector(NSResponder.cancelOperation(_:)):
-            window.hostPickerPresented = false
-            return true
-        default:
-            return false
-        }
-    }
-
-    private func toggleTick(_ alias: String) {
-        if let index = ticked.firstIndex(of: alias) {
-            ticked.remove(at: index)
-        } else {
-            ticked.append(alias)
-        }
-    }
-
-    private func moveHighlight(_ delta: Int) {
-        let aliases = orderedAliases
-        guard !aliases.isEmpty else { return }
-        guard let current = highlighted, let index = aliases.firstIndex(of: current) else {
-            highlighted = delta > 0 ? aliases.first : aliases.last
-            keyboardTarget = highlighted
-            return
-        }
-        let next = (index + delta + aliases.count) % aliases.count
-        highlighted = aliases[next]
-        keyboardTarget = highlighted
-    }
-
-    /// ⌘⏎: multi-select opens as workspace/tabs; single open host returns to existing terminal; otherwise connects.
-    private func returnToExistingOrOpen() {
-        if ticked.count >= 2 {
-            openTicked()
-            return
-        }
-        guard let alias = ticked.first ?? highlighted ?? orderedAliases.first else { return }
-        if !forFiles, model.existingTerminal(for: alias, in: window) != nil {
-            model.returnToExistingTerminal(for: alias, in: window)
-        } else {
-            open([alias])
-        }
-    }
-
-    /// ⏎: the ticked set when there are several, otherwise the highlighted host.
-    private func openHighlighted() {
-        if ticked.count >= 2 {
-            openTicked()
-            return
-        }
-        guard let alias = ticked.first ?? highlighted ?? orderedAliases.first else { return }
-        open([alias])
-    }
-
-    private func openTicked() {
-        let order = availableHosts.map(\.alias)
-        let chosen = order.filter { ticked.contains($0) }
-        guard !chosen.isEmpty else { return }
-        open(chosen)
-    }
-
-    private func open(_ aliases: [String]) {
-        if forFiles {
-            model.openFilesTabs(hosts: aliases, in: window)
-        } else {
-            model.openHosts(aliases, in: window)
-        }
     }
 }

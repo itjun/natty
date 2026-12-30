@@ -766,8 +766,36 @@ private struct FilesWorkspaceRoutingTests {
         print("ok: native folder picker")
     }
 
+    private static func verifySearchResults() throws {
+        let host = SSHHost(alias: "dev-debian", hostName: "192.0.2.18", user: "deploy", port: "2222", source: "build")
+        let connection = SearchEntry(id: .host(host.alias), title: host.alias, subtitle: host.subtitle, host: host)
+        let api = SearchEntry(id: .terminal(UUID()), title: "API", subtitle: "~/projects/api", detail: "Codex", keywords: host.alias)
+        let logs = SearchEntry(id: .terminal(UUID()), title: host.alias, subtitle: "/var/log/nginx", detail: "tail")
+        let folder = SearchEntry(id: .folder(host: host.alias, path: "/var/log/nginx"), title: "nginx", subtitle: "/var/log/nginx")
+        let command = SearchEntry(id: .command(UUID()), title: "查看日志", subtitle: "tail -n 20 access.log")
+        let area = SearchEntry(id: .workspace(UUID()), title: "开发", subtitle: "API")
+        let catalog = SearchCatalog(entries: [connection, api, logs, folder, command, area], recent: [logs, command])
+        func matches(_ text: String) -> [SearchTarget] {
+            catalog.results(for: SearchQuery(text, scope: .all)).map(\.id)
+        }
+        try require(matches("") == [logs.id, command.id, connection.id, folder.id, area.id, api.id], "全部应保留最近项，补齐各类型，再列出其余结果且不重复")
+        let terminals = (0..<6).map { SearchEntry(id: .terminal(UUID()), title: "shell \($0)", subtitle: "~") }
+        let mixed = SearchCatalog(entries: terminals + [connection, command, folder, area], recent: terminals)
+        let all = mixed.results(for: SearchQuery("", scope: .all)).map(\.id)
+        try require(Array(all.prefix(4)) == terminals.prefix(4).map(\.id) && Set(all.prefix(8).map(\.scope)).count == 5,
+                    "最近只用过终端时，首屏也应能看到其他类型")
+        try require(all.count == mixed.entries.count && Set(all) == Set(mixed.entries.map(\.id)), "全部应能浏览所有结果且不重复")
+        try require(matches("debian") == [logs.id, api.id, connection.id], "同名主机的所有终端都应排在新连接前")
+        try require(matches(":debian CODEX") == [api.id], "可组合主机和程序定位分屏")
+        try require(matches("@dbn build 2222") == [connection.id], "主机保留别名模糊匹配和分组、端口搜索")
+        try require(matches("/var/log") == [folder.id], "绝对路径只匹配目录，不切到同路径的终端")
+        try require(matches(">access.log") == [command.id], "命令前缀能查原文")
+        try require(matches("#开发") == [area.id], "工作区前缀只返回工作区")
+    }
+
     @MainActor
     private static func verifyHostPickerAccessibility(model: AppModel, state: WindowState, window: NSWindow, home: String) async throws {
+        try verifySearchResults()
         let config = URL(fileURLWithPath: home).appendingPathComponent(".ssh/config")
         try FileManager.default.createDirectory(at: config.deletingLastPathComponent(), withIntermediateDirectories: true)
         try "Host github.com\n  HostName ssh.github.com\n  User git\nHost fixture-a\n  HostName fixture-a.example.invalid\nHost fixture-b\n  HostName fixture-b.example.invalid\n"

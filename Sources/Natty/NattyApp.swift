@@ -215,6 +215,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if let modal = NSApp.keyWindow as? FamilyModalWindow {
             if let chord = KeyChord.from(event: event) {
+                if let owner = modal.sheetParent, let state = MainWindowManager.shared.state(for: owner),
+                   state.hostPickerPresented {
+                    if chord == AppShortcuts.chord(for: .globalSearch) {
+                        model.openSearch(in: state)
+                        return nil
+                    }
+                    if chord == AppShortcuts.chord(for: .openHost) {
+                        model.openSearch(in: state, scope: .host)
+                        return nil
+                    }
+                }
                 if chord == AppShortcuts.chord(for: .closeTab) { modal.cancelOperation(nil); return nil }
                 if AppShortcutID.allCases.contains(where: { $0.group != .terminal && AppShortcuts.chord(for: $0) == chord }) { return nil }
             }
@@ -260,6 +271,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             if chord == AppShortcuts.chord(for: .newLocalTerminal) {
                 model.openLocalTerminal(in: window)
+                return nil
+            }
+            if chord == AppShortcuts.chord(for: .globalSearch) {
+                model.openSearch(in: window)
                 return nil
             }
             if chord == AppShortcuts.chord(for: .openHost) {

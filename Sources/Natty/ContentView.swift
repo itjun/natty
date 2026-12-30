@@ -25,6 +25,9 @@ struct RootView: View {
     @Environment(\.accessibilityReduceMotion) private var isMotionReduced
     @State private var completedSidebarToggle: Int?
     @State private var availableWidth: CGFloat = 0
+    @State private var availableHeight = MainWindowFrame.minimumSize.height
+    @State private var requestedSearchHeight = SheetLayout.sessionBodyHeight
+    private var searchHeight: CGFloat { min(requestedSearchHeight, availableHeight - 48) }
     @FocusState private var workspaceNameFocused: Bool
 
     /// 本机与远程共用强调色，切换连接不会改变外壳。
@@ -97,6 +100,14 @@ struct RootView: View {
                 }
             }
             .overlay(alignment: .topLeading) {
+                if !collapsed {
+                    WorkspaceSidebarToggle(shortcut: .globalSearch, systemImage: "magnifyingglass",
+                                           identifier: "workspace.search") {
+                        model.openSearch(in: window)
+                    }
+                    .frame(height: ShellLayout.compactHeaderHeight)
+                    .padding(.leading, max(90, shownSidebarWidth - 2 * Theme.Toolbar.height - 12))
+                }
                 WorkspaceSidebarToggle(shortcut: .toggleSidebar, systemImage: "sidebar.left",
                                            identifier: "workspace.sidebar") {
                         model.toggleSidebar(in: window)
@@ -108,7 +119,10 @@ struct RootView: View {
             .onChange(of: toggle, initial: true) { _, current in
                 if !animating { completedSidebarToggle = current }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { availableWidth = $0 }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                availableWidth = size.width
+                availableHeight = max(size.height, MainWindowFrame.minimumSize.height)
+            }
         }
         .ignoresSafeArea(edges: .top)
         .frame(minWidth: MainWindowFrame.minimumSize.width, minHeight: MainWindowFrame.minimumSize.height)
@@ -133,6 +147,9 @@ struct RootView: View {
             appearanceDriver.reapply()
             LaunchSignpost.firstPaint()
         }
+        .overlay {
+            if window.hostPickerPresented { Color.black.opacity(0.15).ignoresSafeArea().allowsHitTesting(false) }
+        }
         .background(WorkspaceToolbar(model: model, state: window))
         .modifier(HostInformationPresentation(model: model, window: window))
         .familySheet(isPresented: optionalBinding($window.quickCommandConfirmation), width: SheetLayout.quickCommand, height: SheetLayout.quickCommandHeight) {
@@ -142,15 +159,16 @@ struct RootView: View {
                 }.id(confirmation.id)
             }
         }
-        .familySheet(isPresented: $window.hostPickerPresented, width: SheetLayout.search, height: SheetLayout.sessionBodyHeight) {
-            HostPicker(model: model, window: window)
-                .frame(width: SheetLayout.search, height: SheetLayout.sessionBodyHeight)
+        .familySheet(isPresented: $window.hostPickerPresented, width: SheetLayout.search, height: searchHeight,
+                     onDismiss: { model.finishSearch(in: window) }) {
+            HostPicker(model: model, window: window, onHeightChange: { requestedSearchHeight = $0 })
+                .frame(width: SheetLayout.search, height: searchHeight)
                 .environment(\.windowChrome, chrome)
                     .tint(chrome.accent).font(Theme.Font.body)
                 .preferredColorScheme(appearanceDriver.interfaceColorScheme)
         }
         .onChange(of: window.hostPickerPresented) { _, presented in
-            if !presented && !filesMode {
+            if !presented && window.section == .terminals && window.pendingSearchTargets.isEmpty {
                 if let tab = model.selectedTab(in: window) {
                     SSHTerminalRegistry.focus(tab.sessionID)
                 }
@@ -450,6 +468,7 @@ struct RootView: View {
                 .allowsHitTesting(!commandsMode).accessibilityHidden(commandsMode)
             if commandsMode {
                 QuickCommandLibraryView(model: model, window: window, isWorkspace: true) { model.hideFiles(in: window) }
+                    .id(window.commandRevealRevision)
                     .accessibilityIdentifier("workspace.commandLibrary")
             }
         }

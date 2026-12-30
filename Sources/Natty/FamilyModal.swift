@@ -83,6 +83,12 @@ final class FamilyModalPresentation: NSObject {
         Self.retained.removeValue(forKey: ObjectIdentifier(self))
     }
 
+    func resize(to size: NSSize) {
+        guard size != backdrop.cardSize else { return }
+        backdrop.cardSize = size
+        updateFrame()
+    }
+
     private func updateFrame() {
         window.setContentSize(backdrop.cardSize)
         if owner == nil { window.center() }
@@ -132,14 +138,15 @@ final class FamilyModalBackdrop: NSView {
 
 /// SwiftUI sheet content shares the same centered modal host as confirmations.
 extension View {
-    func familySheet<Sheet: View>(isPresented: Binding<Bool>, width: CGFloat, height: CGFloat, @ViewBuilder content: @escaping () -> Sheet) -> some View {
-        background(FamilySheetAnchor(isPresented: isPresented, size: NSSize(width: width, height: height), sheet: content()))
+    func familySheet<Sheet: View>(isPresented: Binding<Bool>, width: CGFloat, height: CGFloat, onDismiss: (() -> Void)? = nil, @ViewBuilder content: @escaping () -> Sheet) -> some View {
+        background(FamilySheetAnchor(isPresented: isPresented, size: NSSize(width: width, height: height), onDismiss: onDismiss, sheet: content()))
     }
 }
 
 private struct FamilySheetAnchor<Sheet: View>: NSViewRepresentable {
     @Binding var isPresented: Bool
     let size: NSSize
+    let onDismiss: (() -> Void)?
     let sheet: Sheet
     @Environment(\.workspaceGradientStyle) private var gradientStyle
     @Environment(\.windowChrome) private var chrome
@@ -162,12 +169,18 @@ private struct FamilySheetAnchor<Sheet: View>: NSViewRepresentable {
         DispatchQueue.main.async { [weak view, weak coordinator] in
             guard let coordinator else { return }
             guard presented, let owner = view?.window else {
-                coordinator.presentation?.close()
+                guard let presentation = coordinator.presentation else { return }
+                presentation.close()
                 coordinator.presentation = nil
                 coordinator.host = nil
+                onDismiss?()
                 return
             }
-            if let host = coordinator.host { host.rootView = content; return }
+            if let host = coordinator.host {
+                host.rootView = content
+                coordinator.presentation?.resize(to: size)
+                return
+            }
             let host = NSHostingView(rootView: content)
             coordinator.host = host
             let presentation = FamilyModalPresentation(content: host, size: size, owner: owner) {

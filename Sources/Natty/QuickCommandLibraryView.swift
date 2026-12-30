@@ -649,7 +649,7 @@ struct QuickCommandLibraryView: View {
                     .padding(.vertical, Theme.Space.xs)
                 }
                 .frame(maxHeight: .infinity)
-                .onChange(of: selectedID) { _, id in
+                .onChange(of: selectedID, initial: true) { _, id in
                     if let id, commands.contains(where: { $0.id == id }) { proxy.scrollTo(id) }
                 }
             }

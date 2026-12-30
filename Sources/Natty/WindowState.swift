@@ -52,7 +52,17 @@ final class WindowState: ObservableObject, Identifiable {
     @Published var draggingBlock: SidebarBlock?
     @Published var dropHighlight: TabDropHighlight?
     @Published var hostPickerPresented = false
-    /// What a host chosen in the picker opens. Back to `.terminal` whenever the picker closes.
+    @Published var searchRequest = SearchRequest(scope: .host)
+    var recentSearchTargets: [SearchTarget] = []
+    var pendingSearchTargets: [SearchTarget] = []
+
+    func rememberSearchTargets(_ targets: [SearchTarget]) {
+        let chosen = Set(targets)
+        recentSearchTargets = Array((targets + recentSearchTargets.filter { !chosen.contains($0) }).prefix(20))
+    }
+
+    @Published var commandRevealRevision = 0
+    /// 只有选择主机时才按入口决定打开终端还是文件。
     @Published var hostPickerPurpose: HostPickerPurpose = .terminal
     /// Where a sidebar row dragged over the Files area or the Files button would land.
     @Published var filesDropTarget: FilesDropTarget?
@@ -256,6 +266,15 @@ final class MainWindowManager: NSObject, NSWindowDelegate {
     }
 
     // MARK: NSWindowDelegate
+
+    func window(_ window: NSWindow, willPositionSheet sheet: NSWindow, using rect: NSRect) -> NSRect {
+        guard state(for: window)?.hostPickerPresented == true else { return rect }
+        // 结果数量变化时固定输入框的位置，只让下边缘收展。
+        var anchor = rect
+        let height = window.frame.height
+        anchor.origin.y = height - max(24, (height - SheetLayout.searchMaximumHeight) / 2)
+        return anchor
+    }
 
     func windowDidMove(_ notification: Notification) {
         rememberFrame(notification)

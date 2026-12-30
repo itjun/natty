@@ -98,6 +98,8 @@ enum KeyboardShortcutsTests {
         expect(AppShortcutID.toggleToolSidebar.defaultChord == KeyChord(key: "b", modifiers: [.command, .shift]), "tool sidebar uses Command-Shift-B")
         expect(AppShortcutID.toggleSidebar.defaultChord == KeyChord(key: "b", modifiers: .command), "sidebar toggles with Command-B")
         expect(AppShortcutID.settings.defaultChord == KeyChord(key: ",", modifiers: .command), "settings opens with Command-comma")
+        expect(AppShortcutID.globalSearch.defaultChord == KeyChord(key: "p", modifiers: .command), "全局搜索默认使用 Command-P")
+        expect(AppShortcutID.openHost.defaultChord == KeyChord(key: "o", modifiers: .command), "打开主机保留 Command-O")
         expect(AppShortcutID.openFileBrowser.defaultChord == KeyChord(key: "o", modifiers: [.command, .option]), "Terminal/Files keeps its independent Option-Command-O shortcut")
         var bindings: [AppShortcutID: KeyChord] = [:]
         for id in AppShortcutID.allCases {

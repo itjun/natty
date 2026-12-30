@@ -6,6 +6,7 @@ enum AppShortcutID: String, CaseIterable, Identifiable {
     case closeWindow
     case newLocalTerminal
     case openHost
+    case globalSearch
     case toggleFullScreen
     case previousTerminal
     case nextTerminal
@@ -57,7 +58,7 @@ enum AppShortcutID: String, CaseIterable, Identifiable {
 
     var group: AppShortcutGroup {
         switch self {
-        case .newTab, .closeWindow, .newLocalTerminal, .openHost, .toggleFullScreen, .settings:
+        case .newTab, .closeWindow, .newLocalTerminal, .openHost, .globalSearch, .toggleFullScreen, .settings:
             return .app
         case .previousTerminal, .nextTerminal,
              .selectTerminal1, .selectTerminal2, .selectTerminal3, .selectTerminal4,
@@ -80,6 +81,7 @@ enum AppShortcutID: String, CaseIterable, Identifiable {
         case .newTab: return String(localized: "New Terminal")
         case .closeWindow: return String(localized: "Close Window")
         case .newLocalTerminal: return String(localized: "New Local Terminal")
+        case .globalSearch: return String(localized: "Quick Search…")
         case .openHost: return String(localized: "Open Host…")
         case .toggleFullScreen: return String(localized: "Toggle Full Screen")
         case .previousTerminal: return String(localized: "Previous Terminal")
@@ -132,6 +134,7 @@ enum AppShortcutID: String, CaseIterable, Identifiable {
         case .closeWindow: return KeyChord(key: "w", modifiers: [.command, .shift])
         case .newTab: return KeyChord(key: "t", modifiers: .command)
         case .newLocalTerminal: return KeyChord(key: "t", modifiers: [.command, .shift])
+        case .globalSearch: return KeyChord(key: "p", modifiers: .command)
         case .openHost: return KeyChord(key: "o", modifiers: .command)
         case .toggleFullScreen: return KeyChord(key: "f", modifiers: [.command, .control])
         case .previousTerminal: return KeyChord(key: "\t", modifiers: [.control, .shift])

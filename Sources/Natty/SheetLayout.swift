@@ -33,14 +33,19 @@ enum SheetLayout {
     static let commandPreviewCodeSpacing: CGFloat = 8
     static let confirmation: CGFloat = 420
     static let dialogInset: CGFloat = 32
-    static let search: CGFloat = 560
-    static let sessionBodyHeight: CGFloat = 460
+    static let search: CGFloat = 652
+    static let searchCategoryHeight: CGFloat = 37
+    static let searchBottomInset: CGFloat = 11
+    static let searchBatchHeight: CGFloat = 49
+    static let searchVisibleRows = 8
+    static let sessionBodyHeight = searchFieldHeight + searchCategoryHeight + CGFloat(searchVisibleRows) * pickerRowHeight + searchBottomInset
+    static let searchMaximumHeight = sessionBodyHeight - searchBottomInset + searchBatchHeight
     static let settings: CGFloat = 880
     static let settingsBodyHeight: CGFloat = 720
     /// Search field at the top of the host picker.
-    static let searchFieldHeight: CGFloat = 50
+    static let searchFieldHeight: CGFloat = 58
     /// One host row in the host picker.
-    static let pickerRowHeight: CGFloat = 36
+    static let pickerRowHeight: CGFloat = 48
     /// File list in the "convert to UTF-8 + LF before upload" alert.
     static let uploadCheckListWidth: CGFloat = 460
     static let uploadCheckListMaxHeight: CGFloat = 240

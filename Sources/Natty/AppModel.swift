@@ -369,6 +369,9 @@ final class AppModel: ObservableObject {
         if window.panelLastFocused[panelID] != id { window.panelLastFocused[panelID] = id }
         window.terminalMRU.removeAll { $0 == id }
         window.terminalMRU.insert(id, at: 0)
+        if window.recentSearchTargets.first != .terminal(id) {
+            window.rememberSearchTargets([.terminal(id)])
+        }
     }
 
     private func completePanelMembers(_ ids: [UUID], in window: WindowState) -> [UUID] {
@@ -816,9 +819,14 @@ final class AppModel: ObservableObject {
     /// ⌘O. Reloads the SSH config and shows the host picker. `.files` opens the chosen hosts as
     /// remote tabs in the Files area instead of terminals.
     func openHostPicker(in window: WindowState? = nil, purpose: HostPickerPurpose = .terminal) {
-        reloadHosts()
         guard let target = window ?? keyWindow else { return }
-        target.hostPickerPurpose = purpose
+        openSearch(in: target, scope: .host, purpose: purpose)
+    }
+
+    func openSearch(in target: WindowState, scope: SearchScope = .all, purpose: HostPickerPurpose? = nil) {
+        if !target.hostPickerPresented { reloadHosts() }
+        target.searchRequest = SearchRequest(scope: scope)
+        target.hostPickerPurpose = purpose ?? (target.presentation.filesVisible ? .files : .terminal)
         target.hostPickerPresented = true
     }
 
